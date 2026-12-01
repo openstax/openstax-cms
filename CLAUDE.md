@@ -128,6 +128,12 @@ When you modify model fields in `pages/models/` or other model files:
 - **api_fields**: Define fields exposed via API
 - **StreamFields**: Flexible content blocks (see `custom_blocks.py`)
 
+**Autosave is off** (`WAGTAIL_AUTOSAVE_INTERVAL = 0`). Several InlinePanel child
+models use multi-table inheritance (e.g. `BookSubjects` → `SubjectBooks`), so their
+key field is `<parent>_ptr`, not `id`. Wagtail's autosave writes new row keys back
+to `<prefix>-id`, misses, and every autosave re-inserts the new rows on unpublished
+pages. Don't re-enable until Wagtail handles non-`id` keys (upstream issue 14568).
+
 ## API
 
 API endpoints documented at: https://github.com/openstax/openstax-cms/wiki/API-Endpoints

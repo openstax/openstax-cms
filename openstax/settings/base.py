@@ -628,6 +628,9 @@ WAGTAIL_GRAVATAR_PROVIDER_URL = '//www.gravatar.com/avatar'
 WAGTAILADMIN_EXTERNAL_LINK_CONVERSION = 'exact'
 WAGTAIL_REDIRECTS_FILE_STORAGE = 'cache'
 WAGTAILFORMS_HELP_TEXT_ALLOW_HTML = True
+# Autosave duplicates new InlinePanel rows on unpublished pages when the child model uses
+# multi-table inheritance (Book subjects/resources): Wagtail sends back `<prefix>-id`, but our key field is `<parent>_ptr`.
+WAGTAIL_AUTOSAVE_INTERVAL = 0
 
 WAGTAILSEARCH_BACKENDS = {
     'default': {
