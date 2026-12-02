@@ -12,6 +12,39 @@ from wagtail.documents.models import Document
 import datetime
 
 
+def create_test_book():
+    root_page = Page.objects.get(title="Root")
+    homepage = RootPage(title="Hello World", slug="hello-world")
+    root_page.add_child(instance=homepage)
+    book_index = BookIndex(
+        title="Book Index",
+        page_description="Test",
+        dev_standard_1_description="Test",
+        dev_standard_2_description="Test",
+        dev_standard_3_description="Test",
+        dev_standard_4_description="Test",
+    )
+    homepage.add_child(instance=book_index)
+    test_image = SimpleUploadedFile(
+        name='openstax.png',
+        content=open("pages/static/images/openstax.png", 'rb').read(),
+    )
+    test_doc = Document.objects.create(title='Test Doc', file=test_image)
+    book = Book(
+        cnx_id='d50f6e32-0fda-46ef-a362-9bd36ca7c97d',
+        title='University Physics',
+        salesforce_abbreviation='University Phys (Calc)',
+        salesforce_name='University Physics',
+        description="Test Book",
+        cover=test_doc,
+        title_image=test_doc,
+        publish_date=datetime.date.today(),
+        locale=root_page.locale,
+    )
+    book_index.add_child(instance=book)
+    return book
+
+
 
 class ErrataTest(TestCase):
 
@@ -162,3 +195,57 @@ class ErrataPostHogCaptureTest(TestCase):
         capture_errata_submitted(sender=None, instance=self._instance(account_id=None), created=True)
         kwargs = mock_capture.call_args.kwargs
         self.assertIsNone(kwargs['distinct_id'])
+
+
+class ErrataSubmissionSecurityTest(TestCase):
+    """The public submission endpoint is unauthenticated (AllowAny), so it must
+    neutralise HTML in submitter text and ignore staff-only workflow fields."""
+
+    ENDPOINT = '/apps/cms/api/errata/'
+
+    def setUp(self):
+        self.book = create_test_book()
+        # Creating a 'New' erratum fires an email signal that looks these up.
+        for case in ('Created in Fall', 'Created in Spring'):
+            EmailText.objects.create(
+                email_case=case,
+                email_subject_text='test',
+                email_body_text='test',
+                notes='test',
+            )
+
+    def _post(self, **extra):
+        from rest_framework.test import APIClient
+        payload = {'book': self.book.pk, 'detail': 'A plain report.'}
+        payload.update(extra)
+        return APIClient().post(self.ENDPOINT, payload)
+
+    def test_html_in_detail_is_escaped(self):
+        response = self._post(
+            detail='Fix this <img src=x onerror="alert(1)"> please.'
+        )
+        self.assertEqual(response.status_code, 201)
+        errata = Errata.objects.get(id=response.data['id'])
+        self.assertNotIn('<img', errata.detail)
+        self.assertIn('&lt;img', errata.detail)
+
+    def test_inequality_text_round_trips(self):
+        # A stray "<" is escaped to "&lt;" so it renders back as "<" for the
+        # reader rather than being swallowed as a tag.
+        response = self._post(detail='The bound should be x < 3, not x > 3.')
+        errata = Errata.objects.get(id=response.data['id'])
+        self.assertIn('x &lt; 3', errata.detail)
+
+    def test_staff_fields_ignored_on_create(self):
+        response = self._post(
+            status='Completed',
+            resolution='Approved',
+            resolution_notes='<script>alert(1)</script>',
+            archived=True,
+        )
+        self.assertEqual(response.status_code, 201)
+        errata = Errata.objects.get(id=response.data['id'])
+        self.assertEqual(errata.status, 'New')
+        self.assertIsNone(errata.resolution)
+        self.assertIsNone(errata.resolution_notes)
+        self.assertFalse(errata.archived)
