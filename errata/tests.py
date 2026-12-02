@@ -1,4 +1,5 @@
 from django.test import TestCase
+from django.core.cache import cache
 from unittest import mock
 
 from django.contrib import admin
@@ -249,3 +250,41 @@ class ErrataSubmissionSecurityTest(TestCase):
         self.assertIsNone(errata.resolution)
         self.assertIsNone(errata.resolution_notes)
         self.assertFalse(errata.archived)
+
+
+class ErrataSubmissionThrottleTest(TestCase):
+    ENDPOINT = '/apps/cms/api/errata/'
+
+    def setUp(self):
+        cache.clear()
+        self.book = create_test_book()
+        for case in ('Created in Fall', 'Created in Spring'):
+            EmailText.objects.create(
+                email_case=case,
+                email_subject_text='test',
+                email_body_text='test',
+                notes='test',
+            )
+
+    def _post(self):
+        from rest_framework.test import APIClient
+        return APIClient().post(
+            self.ENDPOINT, {'book': self.book.pk, 'detail': 'A report.'}
+        )
+
+    def test_submissions_are_rate_limited_per_ip(self):
+        # DRF binds THROTTLE_RATES on the class at import, so override_settings
+        # does not reach it; patch the shared rates dict instead.
+        from errata.views import ErrataSubmitThrottle
+        with mock.patch.dict(
+            ErrataSubmitThrottle.THROTTLE_RATES, {'errata_submit': '3/hour'}
+        ):
+            for _ in range(3):
+                self.assertEqual(self._post().status_code, 201)
+            self.assertEqual(self._post().status_code, 429)
+
+    def test_reads_are_not_throttled(self):
+        from rest_framework.test import APIClient
+        client = APIClient()
+        for _ in range(5):
+            self.assertEqual(client.get(self.ENDPOINT).status_code, 200)
