@@ -288,3 +288,70 @@ class ErrataSubmissionThrottleTest(TestCase):
         client = APIClient()
         for _ in range(5):
             self.assertEqual(client.get(self.ENDPOINT).status_code, 200)
+
+
+class ErrataSubmitterIdentityTest(TestCase):
+    """Public submissions must take the submitter id from the Accounts SSO
+    cookie, not the client-supplied field, so identity and the block list are
+    server-authoritative."""
+
+    ENDPOINT = '/apps/cms/api/errata/'
+
+    def setUp(self):
+        cache.clear()
+        self.book = create_test_book()
+        for case in ('Created in Fall', 'Created in Spring'):
+            EmailText.objects.create(
+                email_case=case,
+                email_subject_text='test',
+                email_body_text='test',
+                notes='test',
+            )
+
+    def _post(self, client=None, **extra):
+        from rest_framework.test import APIClient
+        payload = {'book': self.book.pk, 'detail': 'A report.'}
+        payload.update(extra)
+        return (client or APIClient()).post(self.ENDPOINT, payload)
+
+    @mock.patch('errata.models.send_mail')
+    @mock.patch('errata.models.get_user_info', return_value={'email': 'u@x.co', 'uuid': 'u-1'})
+    @mock.patch('errata.views.get_logged_in_user_id', return_value=555)
+    def test_account_id_comes_from_cookie_not_body(self, *_mocks):
+        response = self._post(submitted_by_account_id=999999)
+        self.assertEqual(response.status_code, 201)
+        errata = Errata.objects.get(id=response.data['id'])
+        self.assertEqual(errata.submitted_by_account_id, 555)
+
+    @mock.patch('errata.views.get_logged_in_user_id', return_value=None)
+    def test_anonymous_when_no_cookie(self, _cookie):
+        response = self._post(submitted_by_account_id=999999)
+        self.assertEqual(response.status_code, 201)
+        errata = Errata.objects.get(id=response.data['id'])
+        self.assertIsNone(errata.submitted_by_account_id)
+
+    @mock.patch('errata.views.get_logged_in_user_id', return_value=555)
+    def test_blocked_cookie_user_is_rejected(self, _cookie):
+        from errata.models import BlockedUser
+        BlockedUser.objects.create(account_id=555, type='Force Block')
+        response = self._post()
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('privileges', str(response.data['submitted_by_account_id']))
+        self.assertFalse(Errata.objects.exists())
+
+    @mock.patch('errata.models.send_mail')
+    @mock.patch('errata.models.get_user_info', return_value={'email': 'u@x.co', 'uuid': 'u-1'})
+    @mock.patch('errata.views.get_logged_in_user_id', return_value=555)
+    def test_token_caller_keeps_body_id(self, mock_cookie, *_mocks):
+        from django.contrib.auth.models import User
+        from rest_framework.authtoken.models import Token
+        from rest_framework.test import APIClient
+        user = User.objects.create(username='tutor-service')
+        token = Token.objects.create(user=user)
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f'Token {token.key}')
+        response = self._post(client=client, submitted_by_account_id=777)
+        self.assertEqual(response.status_code, 201)
+        errata = Errata.objects.get(id=response.data['id'])
+        self.assertEqual(errata.submitted_by_account_id, 777)
+        mock_cookie.assert_not_called()

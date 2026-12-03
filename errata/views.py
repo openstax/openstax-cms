@@ -1,12 +1,15 @@
 import django_filters
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.http import HttpResponse
 from rest_framework.renderers import JSONRenderer
 from rest_framework.viewsets import ModelViewSet
 from rest_framework.filters import OrderingFilter
 from rest_framework.throttling import AnonRateThrottle
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from django_filters.rest_framework import DjangoFilterBackend, FilterSet, MultipleChoiceFilter
 from django.shortcuts import render, redirect
-from .models import Errata, ERRATA_STATUS
+from openstax_accounts.functions import get_logged_in_user_id
+from .models import Errata, ERRATA_STATUS, is_user_blocked
 from .serializers import ErrataSerializer
 from wagtail.admin.viewsets.model import ModelViewSet as WagtailModelViewSet
 
@@ -52,6 +55,24 @@ class ErrataView(ModelViewSet):
         if self.request.method == 'POST':
             return [ErrataSubmitThrottle()]
         return super().get_throttles()
+
+    def perform_create(self, serializer):
+        # Token-authenticated internal callers (e.g. Tutor/Assignable) submit on
+        # a user's behalf and send the account id in the body; trust it.
+        if self.request.auth is not None:
+            serializer.save()
+            return
+        # Public submissions: derive the submitter from the Accounts SSO cookie
+        # instead of the client-supplied field, so neither the identity nor the
+        # block list can be spoofed by a crafted POST. Returns None when there is
+        # no valid cookie, which stores the report as anonymous.
+        account_id = get_logged_in_user_id(self.request)
+        if account_id is not None:
+            try:
+                is_user_blocked(account_id)
+            except DjangoValidationError as exc:
+                raise DRFValidationError({'submitted_by_account_id': exc.messages})
+        serializer.save(submitted_by_account_id=account_id)
 
 class ErrataModelViewSet(WagtailModelViewSet):
     queryset = Errata.objects.prefetch_related("book")
