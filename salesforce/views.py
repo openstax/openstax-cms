@@ -20,7 +20,9 @@ class SchoolViewSet(viewsets.ReadOnlyModelViewSet):
 
 class PartnerViewSet(viewsets.ReadOnlyModelViewSet):
     # The partners page also hides partners with no level.
-    queryset = Partner.objects.filter(visible_on_website=True, partnership_level__isnull=False)
+    queryset = Partner.objects.filter(
+        visible_on_website=True, partnership_level__isnull=False,
+    ).exclude(partnership_level='')
     serializer_class = PartnerSerializer
 
 

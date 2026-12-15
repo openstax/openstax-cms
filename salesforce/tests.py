@@ -99,14 +99,17 @@ class PartnerTest(APITestCase, TestCase):
 
     def test_partners_api_leaves_out_partners_without_a_level(self):
         partner = Partner.objects.first()
-        partner.partnership_level = None
-        partner.save()
 
-        listed = self.client.get('/apps/cms/api/salesforce/partners/', format='json').data
-        detail = self.client.get('/apps/cms/api/salesforce/partners/{}/'.format(partner.pk), format='json')
+        for level in (None, ''):
+            with self.subTest(level=level):
+                partner.partnership_level = level
+                partner.save()
 
-        self.assertNotIn(partner.pk, [p['id'] for p in listed])
-        self.assertEqual(status.HTTP_404_NOT_FOUND, detail.status_code)
+                listed = self.client.get('/apps/cms/api/salesforce/partners/', format='json').data
+                detail = self.client.get('/apps/cms/api/salesforce/partners/{}/'.format(partner.pk), format='json')
+
+                self.assertNotIn(partner.pk, [p['id'] for p in listed])
+                self.assertEqual(status.HTTP_404_NOT_FOUND, detail.status_code)
 
     def test_partners_invalid_partner(self):
         invalid_partner_id = Partner.objects.order_by("id").last().id + 1
