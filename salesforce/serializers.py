@@ -292,6 +292,12 @@ class ResourceDownloadSerializer(serializers.ModelSerializer):
         model = ResourceDownload
         fields = ('id', 'book', 'book_format', 'account_uuid', 'contact_id', 'last_access', 'resource_name', 'source', 'role', 'created')
         read_only_fields = ('id', 'created', 'last_access')
+        # create() can return a row recorded earlier, with values this caller
+        # did not send.
+        extra_kwargs = {
+            'contact_id': {'write_only': True},
+            'role': {'write_only': True},
+        }
 
 
 class SavingsNumberSerializer(serializers.ModelSerializer):

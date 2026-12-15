@@ -859,9 +859,8 @@ class ResourceDownloadTest(TestCase):
     def test_role_is_stored_as_sent(self):
         book = self.make_book()
 
-        response = self.post_download(book=book.pk, resource_name="Test Bank", role="instructor")
+        self.post_download(book=book.pk, resource_name="Test Bank", role="instructor")
 
-        self.assertEqual("instructor", response.data['role'])
         self.assertEqual("instructor", ResourceDownload.objects.get().role)
 
     def test_a_verified_student_keeps_one_row_and_reports_the_role_they_hold_now(self):
@@ -880,3 +879,34 @@ class ResourceDownloadTest(TestCase):
         self.post_download(book=book.pk, resource_name="Test Bank", role="")
 
         self.assertEqual("instructor", ResourceDownload.objects.get().role)
+
+    def test_response_leaves_out_the_contact_and_role_already_known(self):
+        book = self.make_book()
+
+        self.post_download(book=book.pk, resource_name="Test Bank", contact_id="0032f00003zYVdSAAZ", role="instructor")
+        response = self.post_download(book=book.pk, resource_name="Test Bank")
+
+        self.assertEqual(status.HTTP_201_CREATED, response.status_code)
+        self.assertNotIn('contact_id', response.data)
+        self.assertNotIn('role', response.data)
+
+    def test_downloads_cannot_be_listed(self):
+        self.post_download(book=self.make_book().pk, resource_name="Test Bank")
+
+        response = self.client.get('/apps/cms/api/salesforce/download-tracking/')
+
+        self.assertEqual(status.HTTP_405_METHOD_NOT_ALLOWED, response.status_code)
+
+    def test_a_recorded_download_cannot_be_read_changed_or_deleted(self):
+        self.post_download(book=self.make_book().pk, resource_name="Test Bank")
+        download = ResourceDownload.objects.get()
+        url = '/apps/cms/api/salesforce/download-tracking/{}/'.format(download.pk)
+
+        for method in ('get', 'put', 'patch', 'delete'):
+            with self.subTest(method=method):
+                response = getattr(self.client, method)(
+                    url, {'resource_name': 'Changed'}, content_type='application/json')
+                self.assertEqual(status.HTTP_404_NOT_FOUND, response.status_code)
+
+        download.refresh_from_db()
+        self.assertEqual("Test Bank", download.resource_name)
