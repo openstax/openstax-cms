@@ -81,6 +81,36 @@ class PartnerTest(APITestCase, TestCase):
         self.assertEqual(response.data, serializer.data)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
+    def test_partners_api_leaves_out_internal_fields(self):
+        partner = Partner.objects.first()
+        partner.lead_sharing = True
+        partner.partner_status = 'Needs Payment'
+        partner.save()
+        internal_fields = {
+            'salesforce_id', 'account_id', 'partner_sf_account_id',
+            'partner_status', 'lead_sharing', 'equity_rating',
+        }
+
+        listed = self.client.get('/apps/cms/api/salesforce/partners/', format='json').data
+        detail = self.client.get('/apps/cms/api/salesforce/partners/{}/'.format(partner.pk), format='json').data
+
+        for data in (*listed, detail):
+            self.assertEqual(set(), internal_fields & set(data))
+
+    def test_partners_api_leaves_out_partners_without_a_level(self):
+        partner = Partner.objects.first()
+
+        for level in (None, ''):
+            with self.subTest(level=level):
+                partner.partnership_level = level
+                partner.save()
+
+                listed = self.client.get('/apps/cms/api/salesforce/partners/', format='json').data
+                detail = self.client.get('/apps/cms/api/salesforce/partners/{}/'.format(partner.pk), format='json')
+
+                self.assertNotIn(partner.pk, [p['id'] for p in listed])
+                self.assertEqual(status.HTTP_404_NOT_FOUND, detail.status_code)
+
     def test_partners_invalid_partner(self):
         invalid_partner_id = Partner.objects.order_by("id").last().id + 1
         response = self.client.get('/apps/cms/api/salesforce/partners/{}/'.format(invalid_partner_id), format='json')
@@ -410,6 +440,126 @@ class SyncThankYouNotesCommandTest(TestCase):
         note.refresh_from_db()
         self.assertEqual(note.salesforce_id, 'a01nohome')
 
+    def make_note(self, **fields):
+        values = {
+            'thank_you_note': 'OpenStax saved me a fortune, thank you!',
+            'first_name': 'Sam',
+            'last_name': 'Lee',
+            'institution': 'Rice University',
+            'contact_email_address': 'sam@example.com',
+            'source': 'PDF download',
+        }
+        values.update(fields)
+        return ThankYouNote.objects.create(**values)
+
+    @staticmethod
+    def salesforce_error(error_code, fields):
+        return SalesforceMalformedRequest(
+            'https://example.my.salesforce.com/services/data/v59.0/sobjects/Thank_You_Note__c/',
+            400,
+            'Thank_You_Note__c',
+            [{'message': 'error', 'errorCode': error_code, 'fields': fields}],
+        )
+
+    @patch('salesforce.management.commands.sync_thank_you_notes.capture_exception')
+    @patch('salesforce.management.commands.sync_thank_you_notes.Salesforce')
+    def test_long_name_and_message_are_cut_to_salesforce_lengths(self, salesforce, capture_exception):
+        note = self.make_note(last_name='(Sorry, I do not feel comfortable giving my last name to anyone)',
+                              thank_you_note='Thank you! ' * 4000)
+
+        sf = salesforce.return_value.__enter__.return_value
+        sf.Thank_You_Note__c.create.return_value = {'id': 'a01long'}
+
+        call_command('sync_thank_you_notes')
+
+        payload = sf.Thank_You_Note__c.create.call_args.args[0]
+        self.assertEqual(len(payload['Name']), 80)
+        self.assertTrue(payload['Name'].endswith(f' - {note.created}'))
+        self.assertEqual(len(payload['Message__c']), 32768)
+        capture_exception.assert_not_called()
+
+        note.refresh_from_db()
+        self.assertEqual(note.salesforce_id, 'a01long')
+
+    @patch('salesforce.management.commands.sync_thank_you_notes.capture_exception')
+    @patch('salesforce.management.commands.sync_thank_you_notes.Salesforce')
+    def test_emoji_message_is_cut_in_utf16_units(self, salesforce, capture_exception):
+        self.make_note(thank_you_note='🙏' * 20000)
+
+        sf = salesforce.return_value.__enter__.return_value
+        sf.Thank_You_Note__c.create.return_value = {'id': 'a01emoji'}
+
+        call_command('sync_thank_you_notes')
+
+        message = sf.Thank_You_Note__c.create.call_args.args[0]['Message__c']
+        self.assertEqual(message, '🙏' * 16384)
+
+    @patch('salesforce.management.commands.sync_thank_you_notes.capture_exception')
+    @patch('salesforce.management.commands.sync_thank_you_notes.Salesforce')
+    def test_school_merged_in_salesforce_is_replaced_by_the_surviving_account(self, salesforce, capture_exception):
+        School.objects.create(name='Rice University', salesforce_id='001merged')
+        note = self.make_note()
+
+        sf = salesforce.return_value.__enter__.return_value
+        sf.Thank_You_Note__c.create.side_effect = [
+            self.salesforce_error('ENTITY_IS_DELETED', []),
+            {'id': 'a01merged'},
+        ]
+        sf.query.side_effect = [
+            {'records': [{'IsDeleted': True, 'MasterRecordId': '001survivor'}]},
+            {'records': [{'IsDeleted': False, 'MasterRecordId': None}]},
+        ]
+
+        call_command('sync_thank_you_notes')
+
+        self.assertEqual(sf.Thank_You_Note__c.create.call_count, 2)
+        self.assertEqual(sf.Thank_You_Note__c.create.call_args.args[0]['Related_Account__c'], '001survivor')
+        self.assertTrue(sf.query.call_args.kwargs['include_deleted'])
+        capture_exception.assert_not_called()
+
+        note.refresh_from_db()
+        self.assertEqual(note.salesforce_id, 'a01merged')
+
+    @patch('salesforce.management.commands.sync_thank_you_notes.capture_exception')
+    @patch('salesforce.management.commands.sync_thank_you_notes.Salesforce')
+    def test_school_deleted_outright_falls_back_to_find_me_a_home(self, salesforce, capture_exception):
+        School.objects.create(name='Rice University', salesforce_id='001deleted')
+        note = self.make_note()
+
+        sf = salesforce.return_value.__enter__.return_value
+        sf.Thank_You_Note__c.create.side_effect = [
+            self.salesforce_error('ENTITY_IS_DELETED', []),
+            {'id': 'a01home'},
+        ]
+        sf.query.return_value = {'records': [{'IsDeleted': True, 'MasterRecordId': None}]}
+
+        call_command('sync_thank_you_notes')
+
+        self.assertEqual(sf.Thank_You_Note__c.create.call_args.args[0]['Related_Account__c'], '001findme')
+        note.refresh_from_db()
+        self.assertEqual(note.salesforce_id, 'a01home')
+
+    @patch('salesforce.management.commands.sync_thank_you_notes.capture_exception')
+    @patch('salesforce.management.commands.sync_thank_you_notes.Salesforce')
+    def test_other_salesforce_errors_reach_sentry_with_the_error_code(self, salesforce, capture_exception):
+        note = self.make_note()
+
+        sf = salesforce.return_value.__enter__.return_value
+        sf.Thank_You_Note__c.create.side_effect = self.salesforce_error('INVALID_EMAIL_ADDRESS', ['Email_Address__c'])
+
+        with patch('salesforce.management.commands.sync_thank_you_notes.sentry_sdk.new_scope') as new_scope:
+            call_command('sync_thank_you_notes')
+
+        scope = new_scope.return_value.__enter__.return_value
+        scope.set_tag.assert_called_once_with('salesforce_error', 'INVALID_EMAIL_ADDRESS')
+        scope.set_context.assert_called_once_with(
+            'salesforce', {'errors': [{'errorCode': 'INVALID_EMAIL_ADDRESS', 'fields': ['Email_Address__c']}]})
+        capture_exception.assert_called_once()
+        sf.Thank_You_Note__c.create.assert_called_once()
+
+        note.refresh_from_db()
+        self.assertEqual(note.salesforce_id, '')
+
 
 class AdoptionOpportunityTest(TestCase):
     def setUp(self):
@@ -712,9 +862,8 @@ class ResourceDownloadTest(TestCase):
     def test_role_is_stored_as_sent(self):
         book = self.make_book()
 
-        response = self.post_download(book=book.pk, resource_name="Test Bank", role="instructor")
+        self.post_download(book=book.pk, resource_name="Test Bank", role="instructor")
 
-        self.assertEqual("instructor", response.data['role'])
         self.assertEqual("instructor", ResourceDownload.objects.get().role)
 
     def test_a_verified_student_keeps_one_row_and_reports_the_role_they_hold_now(self):
@@ -733,3 +882,34 @@ class ResourceDownloadTest(TestCase):
         self.post_download(book=book.pk, resource_name="Test Bank", role="")
 
         self.assertEqual("instructor", ResourceDownload.objects.get().role)
+
+    def test_response_leaves_out_the_contact_and_role_already_known(self):
+        book = self.make_book()
+
+        self.post_download(book=book.pk, resource_name="Test Bank", contact_id="0032f00003zYVdSAAZ", role="instructor")
+        response = self.post_download(book=book.pk, resource_name="Test Bank")
+
+        self.assertEqual(status.HTTP_201_CREATED, response.status_code)
+        self.assertNotIn('contact_id', response.data)
+        self.assertNotIn('role', response.data)
+
+    def test_downloads_cannot_be_listed(self):
+        self.post_download(book=self.make_book().pk, resource_name="Test Bank")
+
+        response = self.client.get('/apps/cms/api/salesforce/download-tracking/')
+
+        self.assertEqual(status.HTTP_405_METHOD_NOT_ALLOWED, response.status_code)
+
+    def test_a_recorded_download_cannot_be_read_changed_or_deleted(self):
+        self.post_download(book=self.make_book().pk, resource_name="Test Bank")
+        download = ResourceDownload.objects.get()
+        url = '/apps/cms/api/salesforce/download-tracking/{}/'.format(download.pk)
+
+        for method in ('get', 'put', 'patch', 'delete'):
+            with self.subTest(method=method):
+                response = getattr(self.client, method)(
+                    url, {'resource_name': 'Changed'}, content_type='application/json')
+                self.assertEqual(status.HTTP_404_NOT_FOUND, response.status_code)
+
+        download.refresh_from_db()
+        self.assertEqual("Test Bank", download.resource_name)
