@@ -200,7 +200,8 @@ class ErrataPostHogCaptureTest(TestCase):
 
 class ErrataSubmissionSecurityTest(TestCase):
     """The public submission endpoint is unauthenticated (AllowAny), so it must
-    neutralise HTML in submitter text and ignore staff-only workflow fields."""
+    neutralise HTML in submitter text, ignore staff-only workflow fields, and
+    keep submitter details out of its responses."""
 
     ENDPOINT = '/apps/cms/api/errata/'
 
@@ -221,21 +222,50 @@ class ErrataSubmissionSecurityTest(TestCase):
         payload.update(extra)
         return APIClient().post(self.ENDPOINT, payload)
 
-    def test_html_in_detail_is_escaped(self):
+    def _get(self, errata_id):
+        from rest_framework.test import APIClient
+        return APIClient().get(f'{self.ENDPOINT}{errata_id}/').data
+
+    def test_html_in_submitter_text_is_escaped_in_responses(self):
+        html = '<img src=x onerror="alert(1)">'
+        fields = ('detail', 'location', 'additional_location_information',
+                  'error_type_other', 'resource_other')
+        response = self._post(**{field: html for field in fields})
+        self.assertEqual(response.status_code, 201)
+        for data in (response.data, self._get(response.data['id'])):
+            for field in fields + ('short_detail',):
+                with self.subTest(field=field):
+                    self.assertEqual(data[field], '&lt;img src=x onerror="alert(1)"&gt;')
+
+    def test_html_stored_before_escaping_is_escaped_in_responses(self):
+        errata = Errata.objects.create(book=self.book, detail='<script>alert(1)</script>')
+        self.assertEqual(self._get(errata.pk)['detail'], '&lt;script&gt;alert(1)&lt;/script&gt;')
+
+    def test_text_is_stored_as_typed(self):
+        typed = 'It doesn\'t say "x < 3" & it should.'
+        response = self._post(detail=typed)
+        self.assertEqual(Errata.objects.get(id=response.data['id']).detail, typed)
+        self.assertEqual(response.data['detail'], typed.replace('<', '&lt;'))
+
+    def test_full_length_text_with_markup_characters_is_accepted(self):
+        response = self._post(error_type_other='<' * 255)
+        self.assertEqual(response.status_code, 201)
+
+    @mock.patch('errata.models.send_mail')
+    @mock.patch('errata.models.get_user_info', return_value={'email': 'u@x.co', 'uuid': 'u-1'})
+    def test_submitter_details_are_saved_but_not_returned(self, *_mocks):
         response = self._post(
-            detail='Fix this <img src=x onerror="alert(1)"> please.'
+            submitted_by_account_id=42,
+            file_1=SimpleUploadedFile('screenshot.txt', b'x'),
         )
         self.assertEqual(response.status_code, 201)
         errata = Errata.objects.get(id=response.data['id'])
-        self.assertNotIn('<img', errata.detail)
-        self.assertIn('&lt;img', errata.detail)
-
-    def test_inequality_text_round_trips(self):
-        # A stray "<" is escaped to "&lt;" so it renders back as "<" for the
-        # reader rather than being swallowed as a tag.
-        response = self._post(detail='The bound should be x < 3, not x > 3.')
-        errata = Errata.objects.get(id=response.data['id'])
-        self.assertIn('x &lt; 3', errata.detail)
+        self.addCleanup(errata.file_1.delete, save=False)
+        self.assertEqual(errata.submitted_by_account_id, 42)
+        self.assertTrue(errata.file_1)
+        for data in (response.data, self._get(errata.pk)):
+            for field in ('submitted_by_account_id', 'file_1', 'file_2'):
+                self.assertNotIn(field, data)
 
     def test_staff_fields_ignored_on_create(self):
         response = self._post(
@@ -266,10 +296,10 @@ class ErrataSubmissionThrottleTest(TestCase):
                 notes='test',
             )
 
-    def _post(self):
+    def _post(self, **headers):
         from rest_framework.test import APIClient
         return APIClient().post(
-            self.ENDPOINT, {'book': self.book.pk, 'detail': 'A report.'}
+            self.ENDPOINT, {'book': self.book.pk, 'detail': 'A report.'}, headers=headers
         )
 
     def test_submissions_are_rate_limited_per_ip(self):
@@ -282,6 +312,20 @@ class ErrataSubmissionThrottleTest(TestCase):
             for _ in range(3):
                 self.assertEqual(self._post().status_code, 201)
             self.assertEqual(self._post().status_code, 429)
+
+    def test_client_cannot_dodge_the_limit_with_its_own_forwarded_header(self):
+        # "<sent by the client>, <client, from CloudFront>, <CloudFront, from the load balancer>"
+        from errata.views import ErrataSubmitThrottle
+        with mock.patch.dict(
+            ErrataSubmitThrottle.THROTTLE_RATES, {'errata_submit': '3/hour'}
+        ):
+            statuses = [
+                self._post(x_forwarded_for=f'10.0.0.{i}, 203.0.113.9, 130.176.0.{i}').status_code
+                for i in range(4)
+            ]
+            self.assertEqual(statuses, [201, 201, 201, 429])
+            other_client = self._post(x_forwarded_for='203.0.113.10, 130.176.0.1')
+            self.assertEqual(other_client.status_code, 201)
 
     def test_reads_are_not_throttled(self):
         from rest_framework.test import APIClient
