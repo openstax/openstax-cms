@@ -502,6 +502,12 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.AllowAny',
     ),
+    'DEFAULT_THROTTLE_RATES': {
+        # Per-IP cap on anonymous errata submissions (ErrataSubmitThrottle).
+        # Shared across workers only when a shared cache backend is configured;
+        # with the default local-memory cache the limit is per process.
+        'errata_submit': os.environ.get('ERRATA_SUBMIT_THROTTLE_RATE', '15/hour'),
+    },
 }
 
 ###########
