@@ -81,6 +81,36 @@ class PartnerTest(APITestCase, TestCase):
         self.assertEqual(response.data, serializer.data)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
+    def test_partners_api_leaves_out_internal_fields(self):
+        partner = Partner.objects.first()
+        partner.lead_sharing = True
+        partner.partner_status = 'Needs Payment'
+        partner.save()
+        internal_fields = {
+            'salesforce_id', 'account_id', 'partner_sf_account_id',
+            'partner_status', 'lead_sharing', 'equity_rating',
+        }
+
+        listed = self.client.get('/apps/cms/api/salesforce/partners/', format='json').data
+        detail = self.client.get('/apps/cms/api/salesforce/partners/{}/'.format(partner.pk), format='json').data
+
+        for data in (*listed, detail):
+            self.assertEqual(set(), internal_fields & set(data))
+
+    def test_partners_api_leaves_out_partners_without_a_level(self):
+        partner = Partner.objects.first()
+
+        for level in (None, ''):
+            with self.subTest(level=level):
+                partner.partnership_level = level
+                partner.save()
+
+                listed = self.client.get('/apps/cms/api/salesforce/partners/', format='json').data
+                detail = self.client.get('/apps/cms/api/salesforce/partners/{}/'.format(partner.pk), format='json')
+
+                self.assertNotIn(partner.pk, [p['id'] for p in listed])
+                self.assertEqual(status.HTTP_404_NOT_FOUND, detail.status_code)
+
     def test_partners_invalid_partner(self):
         invalid_partner_id = Partner.objects.order_by("id").last().id + 1
         response = self.client.get('/apps/cms/api/salesforce/partners/{}/'.format(invalid_partner_id), format='json')

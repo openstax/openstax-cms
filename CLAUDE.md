@@ -140,6 +140,12 @@ API endpoints documented at: https://github.com/openstax/openstax-cms/wiki/API-E
 
 Postman collection: https://www.postman.com/openstax/workspace/cms/overview
 
+**The API is public.** The default permission is `AllowAny`, so anyone can call every
+method a view supports and read every field it returns. List serializer fields by name
+(`fields = '__all__'` publishes new model fields on its own) and give a view only the
+methods its callers use. `PartnerSerializer` leaves out the Salesforce IDs, partner
+status, lead sharing and equity rating that `update_partners` syncs for the admin.
+
 ## Headless Authoring & Draft-Save API
 
 This branch adds an authenticated path for an AI agent (and, soon, an in-CMS MCP
