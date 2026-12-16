@@ -502,6 +502,10 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.AllowAny',
     ),
+    # CloudFront and the load balancer each append an address to
+    # X-Forwarded-For, so the client is second from the end. Anything before
+    # that is whatever the client sent.
+    'NUM_PROXIES': 2,
     'DEFAULT_THROTTLE_RATES': {
         # Per-IP cap on anonymous errata submissions (ErrataSubmitThrottle).
         # Shared across workers only when a shared cache backend is configured;
