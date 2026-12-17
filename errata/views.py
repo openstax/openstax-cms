@@ -8,6 +8,7 @@ from django_filters.rest_framework import DjangoFilterBackend, FilterSet, Multip
 from django.shortcuts import render, redirect
 from .models import Errata, ERRATA_STATUS
 from .serializers import ErrataSerializer
+from shared.analytics import browser_ids, capture as posthog_capture
 from wagtail.admin.viewsets.model import ModelViewSet as WagtailModelViewSet
 
 
@@ -52,6 +53,20 @@ class ErrataView(ModelViewSet):
         if self.request.method == 'POST':
             return [ErrataSubmitThrottle()]
         return super().get_throttles()
+
+    def perform_create(self, serializer):
+        errata = serializer.save()
+        submitter = errata.submitter
+        posthog_capture(
+            'errata_submitted',
+            account_uuid=submitter.get('uuid') if submitter else None,
+            browser=browser_ids(self.request),
+            properties={
+                'form_type': 'errata',
+                'book': errata.book.title,
+                'error_type': errata.error_type,
+            },
+        )
 
 class ErrataModelViewSet(WagtailModelViewSet):
     queryset = Errata.objects.prefetch_related("book")

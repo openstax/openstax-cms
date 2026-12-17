@@ -1,4 +1,4 @@
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.core.cache import cache
 from unittest import mock
 
@@ -6,6 +6,7 @@ from django.contrib import admin
 
 from books.constants import RETIRED
 from errata.models import Errata, EmailText
+from shared.test_utilities import capture_with_real_client
 from books.models import Book, BookIndex
 from pages.models import Page, RootPage
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -165,37 +166,104 @@ class ActiveBookListFilterTests(TestCase):
 
 
 class ErrataPostHogCaptureTest(TestCase):
-    def _instance(self, account_id=None):
-        return mock.Mock(
-            submitted_by_account_id=account_id,
-            book_id=1,
-            book=mock.Mock(title='Biology 2e'),
-            error_type='Typo',
-        )
+    ENDPOINT = '/apps/cms/api/errata/'
+    SESSION = '0192d1c5-7c5e-7a3b-9a41-0d2c3e4f5a6b'
 
-    @mock.patch('errata.models.posthog_capture')
-    def test_no_capture_on_update(self, mock_capture):
-        from errata.models import capture_errata_submitted
-        capture_errata_submitted(sender=None, instance=self._instance(), created=False)
+    def setUp(self):
+        self.book = create_test_book()
+        for case in ('Created in Fall', 'Created in Spring'):
+            EmailText.objects.create(
+                email_case=case, email_subject_text='test',
+                email_body_text='test', notes='test',
+            )
+
+    def _post(self, **extra):
+        from rest_framework.test import APIClient
+        payload = {'book': self.book.pk, 'detail': 'A plain report.', 'error_type': 'Typo'}
+        payload.update(extra)
+        return APIClient().post(self.ENDPOINT, payload)
+
+    @mock.patch('errata.views.posthog_capture')
+    def test_api_submission_captures_once_with_properties(self, mock_capture):
+        response = self._post()
+        self.assertEqual(response.status_code, 201)
+        mock_capture.assert_called_once()
+        self.assertEqual(mock_capture.call_args.args, ('errata_submitted',))
+        kwargs = mock_capture.call_args.kwargs
+        self.assertIsNone(kwargs['account_uuid'])
+        self.assertEqual(kwargs['browser'], {})
+        self.assertEqual(kwargs['properties'], {
+            'form_type': 'errata', 'book': 'University Physics', 'error_type': 'Typo',
+        })
+
+    @mock.patch('errata.views.posthog_capture')
+    def test_browser_fields_are_passed_through(self, mock_capture):
+        self._post(posthog_distinct_id='anon-1', posthog_session_id=self.SESSION,
+                   page_path='/errata/form')
+        self.assertEqual(mock_capture.call_args.kwargs['browser'], {
+            'distinct_id': 'anon-1', 'session_id': self.SESSION,
+            'page_path': '/errata/form',
+        })
+
+    @mock.patch('errata.models.send_mail')
+    @mock.patch('errata.models.get_user_info', return_value={'uuid': 'uuid-9', 'email': 'a@b.co'})
+    @mock.patch('errata.views.posthog_capture')
+    def test_signed_in_submission_is_identified_with_one_lookup(self, mock_capture, mock_user, mock_mail):
+        response = self._post(submitted_by_account_id=42)
+        self.assertEqual(response.status_code, 201)
+        mock_user.assert_called_once_with(42)
+        mock_mail.assert_called_once()
+        self.assertEqual(mock_mail.call_args.args[3], ['a@b.co'])
+        self.assertEqual(mock_capture.call_args.kwargs['account_uuid'], 'uuid-9')
+
+    @mock.patch('errata.models.send_mail')
+    @mock.patch('errata.models.get_user_info', side_effect=OSError('accounts down'))
+    @mock.patch('errata.views.posthog_capture')
+    def test_failed_lookup_is_logged_and_treated_as_no_user(self, mock_capture, mock_user, mock_mail):
+        with self.assertLogs('errata.models', level='ERROR'):
+            response = self._post(submitted_by_account_id=42)
+        self.assertEqual(response.status_code, 201)
+        mock_user.assert_called_once_with(42)
+        mock_mail.assert_not_called()
+        self.assertIsNone(mock_capture.call_args.kwargs['account_uuid'])
+
+    @mock.patch('errata.models.get_user_info')
+    @mock.patch('errata.views.posthog_capture')
+    def test_no_lookup_without_account_id(self, _mock_capture, mock_user):
+        self._post()
+        mock_user.assert_not_called()
+
+    @mock.patch('errata.models.send_mail', side_effect=OSError('smtp down'))
+    @mock.patch('errata.models.get_user_info', return_value={'uuid': 'uuid-9', 'email': 'a@b.co'})
+    @mock.patch('errata.views.posthog_capture')
+    def test_failed_email_still_returns_201_and_captures(self, mock_capture, _user, mock_mail):
+        with self.assertLogs('errata.models', level='ERROR'):
+            response = self._post(submitted_by_account_id=42)
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(Errata.objects.filter(id=response.data['id']).exists())
+        mock_mail.assert_called_once()
+        mock_capture.assert_called_once()
+
+    @mock.patch('errata.views.posthog_capture')
+    def test_no_capture_on_admin_style_create_or_update(self, mock_capture):
+        errata = Errata.objects.create(book=self.book, detail='From the admin.')
+        errata.detail = 'Edited.'
+        errata.save()
         mock_capture.assert_not_called()
 
-    @mock.patch('errata.models.get_user_info', return_value={'uuid': 'uuid-9', 'email': 'a@b.co'})
-    @mock.patch('errata.models.posthog_capture')
-    def test_capture_identified_on_create(self, mock_capture, _mock_user):
-        from errata.models import capture_errata_submitted
-        capture_errata_submitted(sender=None, instance=self._instance(account_id=42), created=True)
-        mock_capture.assert_called_once()
-        kwargs = mock_capture.call_args.kwargs
-        self.assertEqual(kwargs['distinct_id'], 'uuid-9')
-        self.assertEqual(kwargs['properties']['form_type'], 'errata')
-        self.assertEqual(kwargs['properties']['book'], 'Biology 2e')
-
-    @mock.patch('errata.models.posthog_capture')
-    def test_capture_anonymous_when_no_account(self, mock_capture):
-        from errata.models import capture_errata_submitted
-        capture_errata_submitted(sender=None, instance=self._instance(account_id=None), created=True)
-        kwargs = mock_capture.call_args.kwargs
-        self.assertIsNone(kwargs['distinct_id'])
+    @override_settings(POSTHOG_API_KEY='phc_test', ENVIRONMENT='test')
+    def test_event_reaches_the_sdk_with_the_expected_shape(self):
+        events = capture_with_real_client(self)
+        self._post(posthog_distinct_id='anon-1', posthog_session_id=self.SESSION,
+                   page_path='/errata/form')
+        self.assertEqual(len(events), 1)
+        event = events[0]
+        self.assertEqual(event['event'], 'errata_submitted')
+        self.assertEqual(event['distinct_id'], 'anon-1')
+        self.assertEqual(event['properties']['$session_id'], self.SESSION)
+        self.assertEqual(event['properties']['page_path'], '/errata/form')
+        self.assertEqual(event['properties']['source'], 'server')
+        self.assertEqual(event['properties']['form_type'], 'errata')
 
 
 class ErrataSubmissionSecurityTest(TestCase):
