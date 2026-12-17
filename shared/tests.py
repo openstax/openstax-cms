@@ -78,7 +78,7 @@ class CaptureTest(SimpleTestCase):
                           browser={'distinct_id': 'anon-1'})
         event = self.events[0]
         self.assertEqual(event['distinct_id'], str(account))
-        self.assertNotIn('options', event)
+        self.assertEqual(event['options'], {})
 
     def test_browser_id_is_used_without_a_person_profile(self):
         analytics.capture('e', browser={'distinct_id': 'anon-1'})
