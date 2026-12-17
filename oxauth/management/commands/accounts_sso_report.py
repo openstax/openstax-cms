@@ -4,7 +4,10 @@ import requests
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.management.base import BaseCommand
+from django.db.models import F
 from openstax_accounts.functions import get_token
+
+from oxauth.sso import cms_roles
 
 COLUMNS = [
     'username', 'email', 'full_name', 'is_superuser', 'is_staff', 'cms_groups', 'last_login',
@@ -44,13 +47,11 @@ class Command(BaseCommand):
         users = User.objects.all()
         if not options['include_inactive']:
             users = users.filter(is_active=True)
-        users = users.order_by('-last_login', 'username').prefetch_related('groups').select_related('openstaxuserprofile')
-        # Postgres sorts NULLs first on DESC; push never-logged-in users last.
-        users = sorted(users, key=lambda u: u.last_login is None)
+        users = (users.order_by(F('last_login').desc(nulls_last=True), 'username')
+                 .prefetch_related('groups').select_related('openstaxuserprofile'))
 
         lookup = not options['skip_lookup']
         self.token = get_token()['access_token'] if lookup else None
-        self.app_name = getattr(settings, 'ACCOUNTS_CMS_APP_NAME', 'OpenStax CMS')
 
         out = open(options['output'], 'w', newline='') if options['output'] else self.stdout
         counts = {}
@@ -111,7 +112,7 @@ class Command(BaseCommand):
 
         match = matches[0]
         row['accounts_uuid'] = match.get('uuid') or ''
-        roles = self.cms_roles(match)
+        roles = cms_roles(match)
         row['accounts_cms_roles'] = ';'.join(roles)
         have = {r.lower() for r in roles}
         missing = [r for r in suggested if r.lower() not in have]
@@ -126,15 +127,9 @@ class Command(BaseCommand):
     def find_accounts(self, email):
         response = requests.get(
             settings.USERS_QUERY.rstrip('?'),
-            params={'q': f'email:{email}', 'access_token': self.token},
+            params={'q': f'email:{email}'},
+            headers={'Authorization': f'Bearer {self.token}'},
             timeout=10,
         )
         response.raise_for_status()
-        items = response.json().get('items', [])
-        return items
-
-    def cms_roles(self, account):
-        for app in account.get('applications') or []:
-            if app.get('name') == self.app_name:
-                return list(app.get('roles') or [])
-        return []
+        return response.json().get('items', [])

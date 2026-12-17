@@ -43,9 +43,10 @@ class ReportTests(TestCase):
     def run_report(self, by_email=None, **opts):
         by_email = by_email or {}
 
-        def fake_get(url, params, timeout):
+        def fake_get(url, params, headers, timeout):
             assert timeout == 10
-            assert params['access_token'] == 'tok'
+            assert headers['Authorization'] == 'Bearer tok'
+            assert 'access_token' not in params
             email = params['q'].split(':', 1)[1]
             result = by_email.get(email, [])
             if isinstance(result, Exception):
