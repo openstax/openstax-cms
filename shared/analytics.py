@@ -5,6 +5,7 @@ local development and CI are unaffected. Never lets analytics break a request.
 """
 import logging
 import uuid
+from contextlib import suppress
 
 from django.conf import settings
 from posthog import Posthog
@@ -53,10 +54,8 @@ def browser_ids(request):
 
         session_id = data.get('posthog_session_id')
         if isinstance(session_id, str):
-            try:
+            with suppress(ValueError):
                 found['session_id'] = str(uuid.UUID(session_id))
-            except ValueError:
-                pass
 
         page_path = data.get('page_path')
         if (isinstance(page_path, str) and page_path.startswith('/')

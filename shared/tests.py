@@ -5,7 +5,7 @@ from unittest import mock
 from django.test import SimpleTestCase, TestCase, override_settings
 
 from shared import analytics
-from shared.test_utilities import mock_user_login, RequestMock, capture_with_real_client
+from shared.test_utilities import RequestMock, capture_with_real_client
 
 
 class TestMockRequest(TestCase):
