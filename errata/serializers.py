@@ -1,16 +1,14 @@
-from django.utils.html import escape
-
 from rest_framework import serializers
 
 from .models import Errata
 
-# Free-text fields a public submitter controls. They hold plain text, but the
-# website renders them as raw HTML (dangerouslySetInnerHTML), so an unescaped
-# "<img src=x onerror=...>" in a submission executes as stored XSS. Escaping on
-# input neutralises the markup; a stray "<" (e.g. "x < 3") survives as "&lt;"
-# and renders back to the reader unchanged.
+# Free-text fields a public submitter controls. They are stored as typed, but the
+# website renders most of them as raw HTML (dangerouslySetInnerHTML), so the API
+# escapes them on the way out. Only "<" and ">" need it there; escaping quotes
+# and "&" too would show up as "&#x27;" where the site renders plain text.
 SUBMITTER_TEXT_FIELDS = (
     'detail',
+    'short_detail',
     'location',
     'additional_location_information',
     'error_type_other',
@@ -61,9 +59,16 @@ class ErrataSerializer(serializers.ModelSerializer):
                   'file_1',
                   'file_2')
         read_only_fields = STAFF_ONLY_FIELDS
+        # Who sent a report, and what they attached, is for staff only.
+        extra_kwargs = {
+            'submitted_by_account_id': {'write_only': True},
+            'file_1': {'write_only': True},
+            'file_2': {'write_only': True},
+        }
 
-    def validate(self, attrs):
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
         for field in SUBMITTER_TEXT_FIELDS:
-            if attrs.get(field):
-                attrs[field] = escape(attrs[field])
-        return attrs
+            if data[field]:
+                data[field] = data[field].replace('<', '&lt;').replace('>', '&gt;')
+        return data

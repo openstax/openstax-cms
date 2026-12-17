@@ -145,6 +145,8 @@ method a view supports and read every field it returns. List serializer fields b
 (`fields = '__all__'` publishes new model fields on its own) and give a view only the
 methods its callers use. `PartnerSerializer` leaves out the Salesforce IDs, partner
 status, lead sharing and equity rating that `update_partners` syncs for the admin.
+Errata text is stored as typed and escaped by `ErrataSerializer` on the way out,
+because the site renders it as raw HTML.
 
 ## Headless Authoring & Draft-Save API
 
@@ -249,6 +251,19 @@ Service: `pages/promote_home.py` (`promote_to_home(flex_page, user)`); view/hook
 `pages/views_promote.py`, `pages/wagtail_hooks.py`. Rollback = revision revert.
 Note: `RootPage.max_count = 1` is dead code (MTI — `RootPage.objects.count()`
 includes FlexPages), left in place deliberately.
+
+## Server-side PostHog Events
+
+`errata_submitted` and `thankyou_note_submitted` are captured in the API views
+(`ErrataView.perform_create`, `ThankYouNoteViewSet.post`), not in signals, so admin
+edits and imports send nothing. Both go through `shared/analytics.py`. It does
+nothing unless `POSTHOG_API_KEY` is set.
+
+The browser posts `posthog_distinct_id`, `posthog_session_id` and `page_path` as
+form fields. CloudFront strips cookies and headers on `/apps/cms/api/*`, so the body
+is the only way they arrive. They are untrusted: `browser_ids(request)` validates
+them and drops bad values. Identity is the account UUID, else the browser ID, else
+the SDK's personless ID. The frontend must not also send these two events.
 
 ## Additional Documentation
 
