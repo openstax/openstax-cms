@@ -183,6 +183,7 @@ MIDDLEWARE = [
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'oxauth.middleware.AccountsSessionMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'wagtail.contrib.redirects.middleware.RedirectMiddleware',
@@ -190,6 +191,7 @@ MIDDLEWARE = [
 
 AUTHENTICATION_BACKENDS = (
     'django.contrib.auth.backends.ModelBackend',
+    'oxauth.backends.AccountsBackend',
 )
 
 TEMPLATES = [
@@ -624,6 +626,12 @@ SIGNATURE_PUBLIC_KEY = os.getenv('SSO_SIGNATURE_PUBLIC_KEY',
                                  zrvTnmm9UJERp6tVTQIDAQAB\
                                  -----END PUBLIC KEY-----")
 ENCRYPTION_PRIVATE_KEY = os.getenv('SSO_ENCRYPTION_PRIVATE_KEY', "c6d9b8683fddce8f2a39ac0565cf18ee")
+
+# Wagtail admin login with an OpenStax Accounts session (see oxauth/)
+ACCOUNTS_SSO_LOGIN = os.getenv('ACCOUNTS_SSO_LOGIN') == 'True'
+ACCOUNTS_CMS_APP_NAME = os.getenv('ACCOUNTS_CMS_APP_NAME', 'OpenStax CMS')
+ACCOUNTS_ROLE_RECHECK_SECONDS = int(os.getenv('ACCOUNTS_ROLE_RECHECK_SECONDS', '600'))
+ACCOUNTS_SSO_HELP_URL = os.getenv('ACCOUNTS_SSO_HELP_URL', '')
 
 ###########
 # Wagtail #
