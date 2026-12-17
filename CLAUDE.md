@@ -252,6 +252,19 @@ Service: `pages/promote_home.py` (`promote_to_home(flex_page, user)`); view/hook
 Note: `RootPage.max_count = 1` is dead code (MTI — `RootPage.objects.count()`
 includes FlexPages), left in place deliberately.
 
+## Server-side PostHog Events
+
+`errata_submitted` and `thankyou_note_submitted` are captured in the API views
+(`ErrataView.perform_create`, `ThankYouNoteViewSet.post`), not in signals, so admin
+edits and imports send nothing. Both go through `shared/analytics.py`. It does
+nothing unless `POSTHOG_API_KEY` is set.
+
+The browser posts `posthog_distinct_id`, `posthog_session_id` and `page_path` as
+form fields. CloudFront strips cookies and headers on `/apps/cms/api/*`, so the body
+is the only way they arrive. They are untrusted: `browser_ids(request)` validates
+them and drops bad values. Identity is the account UUID, else the browser ID, else
+the SDK's personless ID. The frontend must not also send these two events.
+
 ## Additional Documentation
 
 - [CMS Editing Documentation](https://openstax.atlassian.net/wiki/spaces/BIT/pages/2193391617/CMS+Editing)
