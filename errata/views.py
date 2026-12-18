@@ -1,15 +1,22 @@
+import logging
+
 import django_filters
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.http import HttpResponse
 from rest_framework.renderers import JSONRenderer
 from rest_framework.viewsets import ModelViewSet
 from rest_framework.filters import OrderingFilter
 from rest_framework.throttling import AnonRateThrottle
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from django_filters.rest_framework import DjangoFilterBackend, FilterSet, MultipleChoiceFilter
 from django.shortcuts import render, redirect
-from .models import Errata, ERRATA_STATUS
+from .models import Errata, ERRATA_STATUS, is_user_blocked
 from .serializers import ErrataSerializer
+from shared.accounts import AccountsUnavailable, fetch_accounts_user
 from shared.analytics import browser_ids, capture as posthog_capture
 from wagtail.admin.viewsets.model import ModelViewSet as WagtailModelViewSet
+
+logger = logging.getLogger(__name__)
 
 
 class JSONResponse(HttpResponse):
@@ -40,6 +47,17 @@ class ErrataSubmitThrottle(AnonRateThrottle):
     scope = 'errata_submit'
 
 
+def submitter_account_id(request):
+    """The Accounts id of the signed-in submitter, or None to file anonymously."""
+    try:
+        user = fetch_accounts_user(request)
+    except AccountsUnavailable:
+        # A blocked user can already submit signed out, so filing anonymously here opens nothing new.
+        logger.warning('Accounts unavailable; filing errata without a submitter', exc_info=True)
+        return None
+    return user.get('id') if user else None
+
+
 class ErrataView(ModelViewSet):
     queryset = Errata.objects.prefetch_related("book")
     serializer_class = ErrataSerializer
@@ -55,7 +73,20 @@ class ErrataView(ModelViewSet):
         return super().get_throttles()
 
     def perform_create(self, serializer):
-        errata = serializer.save()
+        # Token-authenticated internal callers (e.g. Tutor/Assignable) submit on
+        # a user's behalf and send the account id in the body; trust it.
+        if self.request.auth is not None:
+            errata = serializer.save()
+        else:
+            # Public submissions derive the submitter from the Accounts SSO
+            # cookie rather than the client-supplied field.
+            account_id = submitter_account_id(self.request)
+            if account_id is not None:
+                try:
+                    is_user_blocked(account_id)
+                except DjangoValidationError as exc:
+                    raise DRFValidationError({'submitted_by_account_id': exc.messages})
+            errata = serializer.save(submitted_by_account_id=account_id)
         submitter = errata.submitter
         posthog_capture(
             'errata_submitted',
