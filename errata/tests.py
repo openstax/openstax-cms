@@ -6,7 +6,9 @@ from django.contrib import admin
 
 from books.constants import RETIRED
 from errata.models import Errata, EmailText
-from shared.test_utilities import capture_with_real_client
+from shared.test_utilities import (
+    SSO_TEST_COOKIE, SSOCookieMixin, accounts_response, capture_with_real_client,
+)
 from books.models import Book, BookIndex
 from pages.models import Page, RootPage
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -208,7 +210,7 @@ class ErrataPostHogCaptureTest(TestCase):
     @mock.patch('errata.models.send_mail')
     @mock.patch('errata.models.get_user_info', return_value={'uuid': 'uuid-9', 'email': 'a@b.co'})
     @mock.patch('errata.views.posthog_capture')
-    @mock.patch('errata.views.get_logged_in_user_id', return_value=42)
+    @mock.patch('errata.views.submitter_account_id', return_value=42)
     def test_signed_in_submission_is_identified_with_one_lookup(self, _cookie, mock_capture, mock_user, mock_mail):
         response = self._post(submitted_by_account_id=42)
         self.assertEqual(response.status_code, 201)
@@ -220,7 +222,7 @@ class ErrataPostHogCaptureTest(TestCase):
     @mock.patch('errata.models.send_mail')
     @mock.patch('errata.models.get_user_info', side_effect=OSError('accounts down'))
     @mock.patch('errata.views.posthog_capture')
-    @mock.patch('errata.views.get_logged_in_user_id', return_value=42)
+    @mock.patch('errata.views.submitter_account_id', return_value=42)
     def test_failed_lookup_is_logged_and_treated_as_no_user(self, _cookie, mock_capture, mock_user, mock_mail):
         with self.assertLogs('errata.models', level='ERROR'):
             response = self._post(submitted_by_account_id=42)
@@ -238,7 +240,7 @@ class ErrataPostHogCaptureTest(TestCase):
     @mock.patch('errata.models.send_mail', side_effect=OSError('smtp down'))
     @mock.patch('errata.models.get_user_info', return_value={'uuid': 'uuid-9', 'email': 'a@b.co'})
     @mock.patch('errata.views.posthog_capture')
-    @mock.patch('errata.views.get_logged_in_user_id', return_value=42)
+    @mock.patch('errata.views.submitter_account_id', return_value=42)
     def test_failed_email_still_returns_201_and_captures(self, _cookie, mock_capture, _user, mock_mail):
         with self.assertLogs('errata.models', level='ERROR'):
             response = self._post(submitted_by_account_id=42)
@@ -324,7 +326,7 @@ class ErrataSubmissionSecurityTest(TestCase):
 
     @mock.patch('errata.models.send_mail')
     @mock.patch('errata.models.get_user_info', return_value={'email': 'u@x.co', 'uuid': 'u-1'})
-    @mock.patch('errata.views.get_logged_in_user_id', return_value=42)
+    @mock.patch('errata.views.submitter_account_id', return_value=42)
     def test_submitter_details_are_saved_but_not_returned(self, *_mocks):
         response = self._post(
             submitted_by_account_id=42,
@@ -432,7 +434,7 @@ class ErrataSubmitterIdentityTest(TestCase):
 
     @mock.patch('errata.models.send_mail')
     @mock.patch('errata.models.get_user_info', return_value={'email': 'u@x.co', 'uuid': 'u-1'})
-    @mock.patch('errata.views.get_logged_in_user_id', return_value=555)
+    @mock.patch('errata.views.submitter_account_id', return_value=555)
     @mock.patch('errata.views.posthog_capture')
     def test_account_id_comes_from_cookie_not_body(self, mock_capture, *_mocks):
         response = self._post(submitted_by_account_id=999999)
@@ -441,14 +443,14 @@ class ErrataSubmitterIdentityTest(TestCase):
         self.assertEqual(errata.submitted_by_account_id, 555)
         self.assertEqual(mock_capture.call_args.kwargs['account_uuid'], 'u-1')
 
-    @mock.patch('errata.views.get_logged_in_user_id', return_value=None)
+    @mock.patch('errata.views.submitter_account_id', return_value=None)
     def test_anonymous_when_no_cookie(self, _cookie):
         response = self._post(submitted_by_account_id=999999)
         self.assertEqual(response.status_code, 201)
         errata = Errata.objects.get(id=response.data['id'])
         self.assertIsNone(errata.submitted_by_account_id)
 
-    @mock.patch('errata.views.get_logged_in_user_id', return_value=555)
+    @mock.patch('errata.views.submitter_account_id', return_value=555)
     @mock.patch('errata.views.posthog_capture')
     def test_blocked_cookie_user_is_rejected(self, mock_capture, _cookie):
         from errata.models import BlockedUser
@@ -461,7 +463,7 @@ class ErrataSubmitterIdentityTest(TestCase):
 
     @mock.patch('errata.models.send_mail')
     @mock.patch('errata.models.get_user_info', return_value={'email': 'u@x.co', 'uuid': 'u-1'})
-    @mock.patch('errata.views.get_logged_in_user_id', return_value=555)
+    @mock.patch('errata.views.submitter_account_id', return_value=555)
     @mock.patch('errata.views.posthog_capture')
     def test_token_caller_keeps_body_id(self, mock_capture, mock_cookie, *_mocks):
         from django.contrib.auth.models import User
@@ -477,3 +479,53 @@ class ErrataSubmitterIdentityTest(TestCase):
         self.assertEqual(errata.submitted_by_account_id, 777)
         mock_cookie.assert_not_called()
         self.assertEqual(mock_capture.call_args.kwargs['account_uuid'], 'u-1')
+
+
+class ErrataSubmitterFromAccountsTest(SSOCookieMixin, TestCase):
+    """End to end from a real SSO cookie, which carries a uuid and no account id."""
+
+    ENDPOINT = '/apps/cms/api/errata/'
+    UUID = '467cea6c-8159-40b1-90f1-e9b0dc26344c'
+
+    def setUp(self):
+        cache.clear()
+        self.book = create_test_book()
+        for case in ('Created in Fall', 'Created in Spring'):
+            EmailText.objects.create(
+                email_case=case, email_subject_text='test', email_body_text='test', notes='test')
+
+    def _post(self, **extra):
+        from rest_framework.test import APIClient
+        client = APIClient()
+        client.cookies[SSO_TEST_COOKIE] = self.sso_cookie_for(self.UUID)
+        payload = {'book': self.book.pk, 'detail': 'A report.'}
+        payload.update(extra)
+        return client.post(self.ENDPOINT, payload)
+
+    @mock.patch('errata.models.send_mail')
+    @mock.patch('errata.models.get_user_info', return_value={'email': 'u@x.co', 'uuid': UUID})
+    @mock.patch('errata.views.posthog_capture')
+    @mock.patch('shared.accounts.requests.get')
+    def test_account_id_comes_from_accounts(self, mock_get, *_mocks):
+        mock_get.return_value = accounts_response(data={'id': 555, 'uuid': self.UUID})
+        response = self._post(submitted_by_account_id=999999)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Errata.objects.get(id=response.data['id']).submitted_by_account_id, 555)
+
+    @mock.patch('errata.views.posthog_capture')
+    @mock.patch('shared.accounts.requests.get')
+    def test_force_blocked_account_is_rejected(self, mock_get, _capture):
+        from errata.models import BlockedUser
+        BlockedUser.objects.create(account_id=555, type='Force Block')
+        mock_get.return_value = accounts_response(data={'id': 555, 'uuid': self.UUID})
+        response = self._post()
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(Errata.objects.exists())
+
+    @mock.patch('errata.views.posthog_capture')
+    @mock.patch('shared.accounts.requests.get', return_value=accounts_response(status=503))
+    def test_accounts_outage_files_anonymously(self, *_mocks):
+        with self.assertLogs('errata.views', level='WARNING'):
+            response = self._post(submitted_by_account_id=999999)
+        self.assertEqual(response.status_code, 201)
+        self.assertIsNone(Errata.objects.get(id=response.data['id']).submitted_by_account_id)
