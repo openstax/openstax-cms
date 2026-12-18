@@ -570,9 +570,26 @@ class AdoptionOpportunityTest(TestCase):
                                                      students=123)
         self.opportunity.save()
 
-    def test_query_opportunity_by_account_uuid(self):
-        response = self.client.get('/apps/cms/api/salesforce/renewal/?account_uuid=f826f1b1-ead5-4594-82b3-df9a2753cb43')
+    @patch('salesforce.views.get_logged_in_user_uuid', return_value='f826f1b1-ead5-4594-82b3-df9a2753cb43')
+    def test_returns_the_signed_in_visitors_adoptions(self, _uuid):
+        response = self.client.get('/apps/cms/api/salesforce/renewal/')
         self.assertIn(b'"students": "123"', response.content)
+
+    @patch('salesforce.views.get_logged_in_user_uuid', return_value=None)
+    def test_query_param_uuid_is_ignored(self, _uuid):
+        response = self.client.get('/apps/cms/api/salesforce/renewal/?account_uuid=f826f1b1-ead5-4594-82b3-df9a2753cb43')
+        self.assertEqual(response.json(), {'Books': []})
+
+    @patch('salesforce.views.get_logged_in_user_uuid', return_value='310bb96b-0df8-4d10-a759-c7d366c1f524')
+    def test_cookie_wins_over_query_param(self, _uuid):
+        response = self.client.get('/apps/cms/api/salesforce/renewal/?account_uuid=f826f1b1-ead5-4594-82b3-df9a2753cb43')
+        self.assertEqual(response.json(), {'Books': []})
+
+    @patch('salesforce.views.get_logged_in_user_uuid', return_value='f826f1b1-ead5-4594-82b3-df9a2753cb43')
+    def test_response_is_not_cacheable(self, _uuid):
+        response = self.client.get('/apps/cms/api/salesforce/renewal/')
+        self.assertIn('private', response['Cache-Control'])
+        self.assertIn('no-store', response['Cache-Control'])
 
 
 class UpdateOpportunitiesCommandTest(TestCase):
