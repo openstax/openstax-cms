@@ -148,6 +148,12 @@ status, lead sharing and equity rating that `update_partners` syncs for the admi
 Errata text is stored as typed and escaped by `ErrataSerializer` on the way out,
 because the site renders it as raw HTML.
 
+**Errata submitter identity** ignores `submitted_by_account_id` on public posts. The
+view reads the uuid from the SSO cookie and gets the account id from Accounts
+`/api/user` (`shared/accounts.py`); the cookie itself has no account id. The cookie
+only arrives because unified-deployment's `apps/cms/api/errata/*` CloudFront behavior
+forwards `oxa*`; every other `/apps/cms/api/*` path gets no cookies.
+
 ## Headless Authoring & Draft-Save API
 
 This branch adds an authenticated path for an AI agent (and, soon, an in-CMS MCP
