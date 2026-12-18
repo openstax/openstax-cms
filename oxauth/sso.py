@@ -1,0 +1,179 @@
+import logging
+import uuid as uuid_lib
+
+import requests
+from django.conf import settings
+from django.contrib.auth.models import Group, User
+from django.db import transaction
+from django.utils.http import url_has_allowed_host_and_scheme
+
+from openstax_accounts.functions import decrypt_cookie
+
+from .models import OpenStaxUserProfile
+
+logger = logging.getLogger('oxauth')
+
+BACKEND_PATH = 'oxauth.backends.AccountsBackend'
+SESSION_UUID_KEY = 'oxauth_uuid'
+SESSION_CHECKED_KEY = 'oxauth_checked_at'
+ADMIN_ROLE = 'admin'
+STAFF_ROLE = 'staff'
+RESERVED_ROLES = {ADMIN_ROLE, STAFF_ROLE}
+ACCOUNTS_TIMEOUT_SECONDS = 5
+
+
+class AccountsUnavailable(Exception):
+    pass
+
+
+def accounts_url(path):
+    return f"{settings.ACCOUNTS_URL.rstrip('/')}/{path.lstrip('/')}"
+
+
+def get_sso_cookie(request):
+    return request.COOKIES.get(settings.SSO_COOKIE_NAME)
+
+
+def read_sso_uuid(request):
+    """The uuid in the request's SSO cookie, or None if absent or undecryptable."""
+    cookie = get_sso_cookie(request)
+    if not cookie:
+        return None
+    try:
+        payload = decrypt_cookie(cookie)
+        return str(payload.user_uuid).lower() if payload else None
+    except Exception:
+        logger.warning('Could not read the SSO cookie', exc_info=True)
+        return None
+
+
+def fetch_accounts_user(sso_cookie_value):
+    """Accounts' record of the cookie's owner; None if Accounts rejects the cookie."""
+    try:
+        response = requests.get(
+            accounts_url('api/user'),
+            headers={'Cookie': f'{settings.SSO_COOKIE_NAME}={sso_cookie_value}'},
+            timeout=ACCOUNTS_TIMEOUT_SECONDS,
+        )
+    except requests.RequestException as exc:
+        raise AccountsUnavailable(str(exc)) from exc
+    if response.status_code in (401, 403):
+        return None
+    if response.status_code != 200:
+        raise AccountsUnavailable(f'Accounts returned {response.status_code}')
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise AccountsUnavailable('Accounts returned invalid JSON') from exc
+    if not isinstance(data, dict):
+        raise AccountsUnavailable('Accounts returned an unexpected body')
+    return data
+
+
+def cms_roles(accounts_user):
+    wanted = settings.ACCOUNTS_CMS_APP_NAME.strip().casefold()
+    roles = []
+    for app in accounts_user.get('applications') or []:
+        if str(app.get('name', '')).strip().casefold() == wanted:
+            roles.extend(str(r).strip() for r in app.get('roles') or [] if str(r).strip())
+    return roles
+
+
+def verified_emails(accounts_user):
+    return [
+        info['value'].strip()
+        for info in accounts_user.get('contact_infos') or []
+        if info.get('type') == 'EmailAddress' and info.get('verified') and info.get('value')
+    ]
+
+
+def _unique_username(base):
+    base = base[:140]
+    username, n = base, 1
+    while User.objects.filter(username__iexact=username).exists():
+        n += 1
+        username = f'{base}-{n}'
+    return username
+
+
+@transaction.atomic
+def resolve_user(accounts_user):
+    """Find or create the CMS user for an Accounts user. Never matches on names."""
+    account_uuid = uuid_lib.UUID(str(accounts_user['uuid']))
+    account_id = accounts_user['id']
+
+    profile = (OpenStaxUserProfile.objects.select_related('user')
+               .filter(openstax_accounts_uuid=account_uuid).first())
+    if profile:
+        if profile.openstax_accounts_id != account_id:
+            profile.openstax_accounts_id = account_id
+            profile.save(update_fields=['openstax_accounts_id'])
+        return profile.user
+
+    emails = verified_emails(accounts_user)
+    candidates = {}
+    for email in emails:
+        for u in User.objects.filter(email__iexact=email, is_active=True,
+                                     openstaxuserprofile__isnull=True):
+            candidates[u.pk] = u
+
+    if len(candidates) == 1:
+        user = next(iter(candidates.values()))
+    else:
+        if candidates:
+            logger.warning('Several CMS users share the email of Accounts user %s; creating a new user',
+                           account_uuid)
+        email = emails[0] if emails else ''
+        user = User(
+            username=_unique_username(email or f'accounts-{account_uuid}'),
+            email=email,
+            first_name=(accounts_user.get('first_name') or '')[:150],
+            last_name=(accounts_user.get('last_name') or '')[:150],
+        )
+        user.set_unusable_password()
+        user.save()
+
+    OpenStaxUserProfile.objects.create(
+        user=user, openstax_accounts_id=account_id, openstax_accounts_uuid=account_uuid)
+    return user
+
+
+def sync_permissions(user, roles):
+    """Set superuser, staff and groups from Accounts roles. Returns roles that matched no group."""
+    lowered = {r.casefold() for r in roles}
+    is_admin = ADMIN_ROLE in lowered
+    user.is_superuser = is_admin
+    user.is_staff = is_admin or STAFF_ROLE in lowered
+    user.save(update_fields=['is_superuser', 'is_staff'])
+
+    groups = {g.name.casefold(): g for g in Group.objects.all()}
+    matched = {}
+    unmatched = []
+    for role in roles:
+        if role.casefold() in RESERVED_ROLES:
+            continue
+        group = groups.get(role.casefold())
+        if group:
+            matched[group.pk] = group
+        else:
+            unmatched.append(role)
+    user.groups.set(matched.values())
+    if unmatched:
+        logger.info('Accounts roles without a matching CMS group for user %s: %s', user.pk, unmatched)
+    return unmatched
+
+
+def can_access_admin(user):
+    fresh = User.objects.get(pk=user.pk)
+    return fresh.is_active and fresh.has_perm('wagtailadmin.access_admin')
+
+
+def absolute_url(request, path):
+    scheme = request.headers.get('X-Forwarded-Proto', request.scheme).split(',')[0].strip()
+    return f'{scheme}://{request.get_host()}{path}'
+
+
+def safe_next(request, value):
+    if value and url_has_allowed_host_and_scheme(value, allowed_hosts={request.get_host()}):
+        return value
+    return None
