@@ -265,6 +265,20 @@ is the only way they arrive. They are untrusted: `browser_ids(request)` validate
 them and drops bad values. Identity is the account UUID, else the browser ID, else
 the SDK's personless ID. The frontend must not also send these two events.
 
+## Visitor identity on API calls
+
+A view that needs to know who is calling reads the uuid from the Accounts SSO cookie
+with `openstax_accounts.functions.get_logged_in_user_uuid`. Never take a uuid or
+account id from the body or query string: anyone can send someone else's.
+
+The cookie reaches Django only on paths that unified-deployment's CloudFront
+distribution forwards `oxa*` for; the rest of `/apps/cms/api/*` gets no cookies and is
+cached for a year. A new endpoint that reads the cookie needs its own behavior there,
+with TTL 0 if the response is per-visitor. Current paths:
+
+- `donations/thankyounote`: links a thank-you note to the signed-in visitor, if any.
+- `salesforce/download-tracking`: records a signed-in visitor's resource download; 400 without the cookie.
+
 ## Additional Documentation
 
 - [CMS Editing Documentation](https://openstax.atlassian.net/wiki/spaces/BIT/pages/2193391617/CMS+Editing)

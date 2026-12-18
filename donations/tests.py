@@ -371,13 +371,20 @@ class ThankYouNoteTest(APITestCase, TestCase):
         self.assertEqual(tyn[0]['contact_email_address'], 'jess@example.com')
         self.assertIsNone(tyn[0]['account_uuid'])
 
-    def test_thank_you_note_api_post_stores_account_uuid_when_provided(self):
-        account_uuid = "11111111-1111-1111-1111-111111111111"
-        data = {"thank_you_note": "Thanks OpenStax!", "last_name": "Reed", "first_name": "Robin", "school": "Rice University", "source": "PDF download", "account_uuid": account_uuid}
+    @mock.patch('donations.views.get_logged_in_user_uuid', return_value="11111111-1111-1111-1111-111111111111")
+    def test_thank_you_note_api_post_stores_the_signed_in_account_uuid(self, _uuid):
+        data = {"thank_you_note": "Thanks OpenStax!", "last_name": "Reed", "first_name": "Robin", "school": "Rice University", "source": "PDF download", "account_uuid": "22222222-2222-2222-2222-222222222222"}
         response = self.client.post('/apps/cms/api/donations/thankyounote/', data, format='json')
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         tyn = ThankYouNote.objects.get(last_name='Reed')
-        self.assertEqual(str(tyn.account_uuid), account_uuid)
+        self.assertEqual(str(tyn.account_uuid), "11111111-1111-1111-1111-111111111111")
+
+    @mock.patch('donations.views.get_logged_in_user_uuid', return_value=None)
+    def test_thank_you_note_api_post_ignores_a_uuid_in_the_body(self, _uuid):
+        data = {"thank_you_note": "Thanks OpenStax!", "last_name": "Reed", "first_name": "Robin", "school": "Rice University", "source": "PDF download", "account_uuid": "22222222-2222-2222-2222-222222222222"}
+        response = self.client.post('/apps/cms/api/donations/thankyounote/', data, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertIsNone(ThankYouNote.objects.get(last_name='Reed').account_uuid)
 
 
 class ThankYouNoteAttachmentTest(APITestCase, TestCase):
@@ -605,11 +612,11 @@ class ThankYouNotePostHogTest(APITestCase, TestCase):
         self.assertIsNone(kwargs['account_uuid'])
         self.assertEqual(kwargs['browser'], {})
 
+    @mock.patch('donations.views.get_logged_in_user_uuid', return_value="11111111-1111-1111-1111-111111111111")
     @mock.patch('donations.views.posthog_capture')
-    def test_signed_in_submitter_is_passed_as_account_uuid(self, mock_capture):
+    def test_signed_in_submitter_is_passed_as_account_uuid(self, mock_capture, _uuid):
         account_uuid = "11111111-1111-1111-1111-111111111111"
-        response = self.client.post(
-            self.URL, self._data(account_uuid=account_uuid), format='json')
+        response = self.client.post(self.URL, self._data(), format='json')
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(str(mock_capture.call_args.kwargs['account_uuid']), account_uuid)
 
