@@ -1,10 +1,6 @@
-import logging
-
 import requests
 from django.conf import settings
-from openstax_accounts.functions import decrypt_cookie
-
-logger = logging.getLogger(__name__)
+from openstax_accounts.functions import get_logged_in_user_uuid
 
 ACCOUNTS_TIMEOUT_SECONDS = 5
 
@@ -13,30 +9,15 @@ class AccountsUnavailable(Exception):
     pass
 
 
-def read_sso_uuid(request):
-    """The uuid in the request's SSO cookie, or None if absent or undecryptable.
-
-    The cookie carries only name and uuid, never the account id.
-    """
-    cookie = request.COOKIES.get(settings.SSO_COOKIE_NAME)
-    if not cookie:
-        return None
-    try:
-        payload = decrypt_cookie(cookie)
-        return str(payload.user_uuid).lower() if payload else None
-    except Exception:
-        logger.warning('Could not read the SSO cookie', exc_info=True)
-        return None
-
-
 def fetch_accounts_user(request):
     """Accounts' record of the SSO cookie's owner, or None if there is no valid session.
 
-    Forwards only the SSO cookie, so Accounts, not the client, vouches for who this is.
-    Raises AccountsUnavailable when Accounts can't answer.
+    Use this when a view needs more than the uuid, such as the account id, which the
+    cookie doesn't carry. Forwards only the SSO cookie, so Accounts, not the client,
+    vouches for who this is. Raises AccountsUnavailable when Accounts can't answer.
     """
-    cookie_uuid = read_sso_uuid(request)
-    if cookie_uuid is None:
+    cookie_uuid = get_logged_in_user_uuid(request)
+    if not cookie_uuid:
         return None
     try:
         response = requests.get(
@@ -54,6 +35,6 @@ def fetch_accounts_user(request):
         data = response.json()
     except ValueError as exc:
         raise AccountsUnavailable('Accounts returned invalid JSON') from exc
-    if not isinstance(data, dict) or str(data.get('uuid', '')).lower() != cookie_uuid:
+    if not isinstance(data, dict) or str(data.get('uuid', '')).lower() != str(cookie_uuid).lower():
         return None
     return data
