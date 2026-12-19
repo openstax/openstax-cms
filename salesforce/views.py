@@ -1,9 +1,11 @@
 from rest_framework import filters, mixins, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from django.http import JsonResponse, Http404
 from django.utils import timezone
 from django.core.exceptions import MultipleObjectsReturned
+from openstax_accounts.functions import get_logged_in_user_uuid
 
 from .models import School, AdoptionOpportunityRecord, Partner, SalesforceForms, ResourceDownload, SavingsNumber
 from .serializers import SchoolSerializer, PartnerSerializer, SalesforceFormsSerializer, ResourceDownloadSerializer, SavingsNumberSerializer
@@ -36,7 +38,10 @@ class ResourceDownloadViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):
     serializer_class = ResourceDownloadSerializer
 
     def perform_create(self, serializer):
-        serializer.save(last_access=timezone.now())
+        account_uuid = get_logged_in_user_uuid(self.request)
+        if not account_uuid:
+            raise ValidationError({'account_uuid': 'Sign in to record a download.'})
+        serializer.save(account_uuid=account_uuid, last_access=timezone.now())
 
 
 class SavingsNumberViewSet(viewsets.ReadOnlyModelViewSet):

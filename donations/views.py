@@ -9,6 +9,7 @@ from django.db.models import Q
 from django.utils import timezone
 from django.http import JsonResponse
 
+from openstax_accounts.functions import get_logged_in_user_uuid
 from shared.analytics import browser_ids, capture as posthog_capture
 
 # The thank-you note form lets people attach a photo or video. The extension
@@ -71,7 +72,7 @@ class ThankYouNoteViewSet(viewsets.ModelViewSet):
                                               consent_to_share_or_contact=request.data.get('consent_to_share_or_contact', False),
                                               contact_email_address=request.data.get('contact_email_address', ''),
                                               source=request.data.get('source', ''),
-                                              account_uuid=request.data.get('account_uuid') or None,
+                                              account_uuid=get_logged_in_user_uuid(request),
                                               attachment=attachment)
 
         # PostHog action 259398 (formerly fed by GTM Tag 2) matches this exact name;
