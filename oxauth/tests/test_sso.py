@@ -468,3 +468,43 @@ class LoginPageTests(SSOTestCase):
         self.assertContains(resp, '/oxauth/login/?next=/django-admin/errata/')
         self.assertContains(resp, 'name="password"')
 
+
+class RolesNoticeTests(SSOTestCase):
+    def setUp(self):
+        self.client.force_login(User.objects.create_superuser('root', 'root@openstax.org', 'pw'))
+        self.person = User.objects.create_user('jo', 'jo@openstax.org')
+        self.group = self.make_group('Editors')
+
+    def test_linked_user_links_to_their_accounts_record(self):
+        OpenStaxUserProfile.objects.create(
+            user=self.person, openstax_accounts_id=42, openstax_accounts_uuid=uuid.uuid4())
+        resp = self.client.get(reverse('wagtailusers_users:edit', args=[self.person.pk]))
+        self.assertContains(resp, 'their roles are set in OpenStax Accounts')
+        self.assertContains(resp, f'{ACCOUNTS}/admin/users/42/edit')
+        self.assertContains(resp, 'every 10 minutes')
+
+    def test_unlinked_user_explains_first_login(self):
+        resp = self.client.get(reverse('wagtailusers_users:edit', args=[self.person.pk]))
+        self.assertContains(resp, "hasn't logged in with an OpenStax account yet")
+        self.assertContains(resp, f'{ACCOUNTS}/admin/users')
+
+    def test_create_page_points_to_accounts(self):
+        resp = self.client.get(reverse('wagtailusers_users:add'))
+        self.assertContains(resp, "You don't need to add people here")
+
+    def test_group_edit_names_the_role(self):
+        resp = self.client.get(reverse('wagtailusers_groups:edit', args=[self.group.pk]))
+        self.assertContains(resp, 'the role "Editors"')
+        self.assertContains(resp, 'If you rename this group')
+
+    def test_group_create_explains_role_names(self):
+        resp = self.client.get(reverse('wagtailusers_groups:add'))
+        self.assertContains(resp, 'a role with the same name as this group')
+
+    @override_settings(ACCOUNTS_SSO_LOGIN=False)
+    def test_no_notices_when_flag_off(self):
+        for url in (reverse('wagtailusers_users:edit', args=[self.person.pk]),
+                    reverse('wagtailusers_groups:edit', args=[self.group.pk])):
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200)
+            self.assertNotContains(resp, 'OpenStax Accounts')

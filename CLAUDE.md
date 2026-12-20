@@ -270,9 +270,18 @@ form stays until everyone has switched; a later PR removes it.
   admin: Errata, Partners), and any other role names a Wagtail group,
   case-insensitive. Login and the middleware recheck (every
   `ACCOUNTS_ROLE_RECHECK_SECONDS`) overwrite the user's groups and both flags,
-  so for Accounts users the Wagtail group editor is not the source of truth.
+  and remove any direct `wagtailadmin.access_admin` permission (the 2022 login
+  granted it to admins), so only roles let someone in. A `staff`-only user lands
+  in the Django admin, whose login page also shows the Accounts button.
+- **Admin notices:** with the flag on, the Wagtail user create/edit pages and
+  the group pages say that roles and group membership come from Accounts and link
+  to the user's Accounts record (`oxauth/templates/wagtailusers/`,
+  `oxauth_tags`). Group permissions are still edited in the CMS; renaming a group
+  drops its members until the Accounts role is renamed to match.
 - **Linking users:** `OpenStaxUserProfile` (uuid), then exactly one active user
   with a matching verified email, then a new user with an unusable password.
+  The uuid is unique; a concurrent first login that loses the race returns the
+  user the winner linked.
   Never match by name: the 2022 version matched on display name, which merges
   two people with the same name into one user.
 - `AccountsSessionMiddleware` acts only on sessions logged in through

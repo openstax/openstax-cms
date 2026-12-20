@@ -1,0 +1,11 @@
+{% load wagtailadmin_tags %}
+{% if enabled %}
+    {% help_block status="info" %}
+        <p>Set what this group can do here. Who is in it is set in OpenStax Accounts:
+            {% if group %}the role "{{ group.name }}"{% else %}a role with the same name as this group{% endif %}
+            on the "{{ app_name }}" app puts someone in this group when they log in with their OpenStax account. Letter case doesn't matter.</p>
+        {% if group %}
+            <p>If you rename this group, rename the role in Accounts too. Until you do, people with the old role drop out of the group at their next login or within {{ recheck_minutes }} minutes.</p>
+        {% endif %}
+    {% endhelp_block %}
+{% endif %}
