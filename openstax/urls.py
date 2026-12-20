@@ -22,6 +22,7 @@ from global_settings.views import throw_error, clear_entire_cache, sitemap
 from pages.views import HeadlessUserbarView
 
 admin.site.site_header = 'OpenStax'
+admin.site.login_template = 'oxauth/admin_login.html'
 
 urlpatterns = [
     path('admin/autocomplete/', include(autocomplete_admin_urls)),

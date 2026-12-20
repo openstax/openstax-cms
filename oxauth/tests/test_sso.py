@@ -9,6 +9,7 @@ import requests
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from django.contrib.auth.models import Group, Permission, User
+from django.db import IntegrityError
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -187,6 +188,22 @@ class LoginViewTests(SSOTestCase):
         self.assertEqual(self.client.session['oxauth_uuid'], str(u))
         self.assertEqual(self.client.get(reverse('wagtailadmin_home')).status_code, 200)
 
+    def test_staff_only_lands_in_django_admin(self):
+        _, resp = self.sign_in(roles=('staff',))
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp['Location'], reverse('admin:index'))
+        self.assertEqual(self.client.get(reverse('admin:index')).status_code, 200)
+        self.assertNotEqual(self.client.get(reverse('wagtailadmin_home')).status_code, 200)
+
+    def test_legacy_direct_access_perm_does_not_let_unmatched_roles_in(self):
+        u = uuid.uuid4()
+        user = User.objects.create_user('jo', 'jo@openstax.org')
+        user.user_permissions.add(Permission.objects.get(codename='access_admin'))
+        OpenStaxUserProfile.objects.create(user=user, openstax_accounts_id=7, openstax_accounts_uuid=u)
+        _, resp = self.sign_in(u, roles=('Mystery',))
+        self.assertEqual(resp.status_code, 403)
+        self.assertFalse(user.user_permissions.exists())
+
     def test_inactive_linked_user_has_no_access(self):
         self.make_group('Editors')
         u = uuid.uuid4()
@@ -237,6 +254,25 @@ class LinkingTests(SSOTestCase):
         self.sign_in(u)
         self.assertEqual(User.objects.count(), 1)
         self.assertEqual(OpenStaxUserProfile.objects.count(), 1)
+
+    def test_concurrent_first_login_returns_the_user_linked_first(self):
+        u = uuid.uuid4()
+        winner = User.objects.create_user('winner', 'w@openstax.org')
+        OpenStaxUserProfile.objects.create(user=winner, openstax_accounts_id=7, openstax_accounts_uuid=u)
+        real = sso._linked_user
+        with mock.patch('oxauth.sso._linked_user', side_effect=[None, real(u, 7)]):
+            user = sso.resolve_user(accounts_payload(u))
+        self.assertEqual(user, winner)
+        self.assertEqual(OpenStaxUserProfile.objects.filter(openstax_accounts_uuid=u).count(), 1)
+        self.assertFalse(User.objects.filter(email='jo@openstax.org').exists())
+
+    def test_uuid_is_unique(self):
+        u = uuid.uuid4()
+        OpenStaxUserProfile.objects.create(
+            user=User.objects.create_user('a'), openstax_accounts_id=1, openstax_accounts_uuid=u)
+        with self.assertRaises(IntegrityError):
+            OpenStaxUserProfile.objects.create(
+                user=User.objects.create_user('b'), openstax_accounts_id=1, openstax_accounts_uuid=u)
 
     def test_username_collision_gets_suffix(self):
         User.objects.create_user('jo@openstax.org', 'unrelated@x.org', 'pw')
@@ -290,6 +326,11 @@ class SyncPermissionsTests(SSOTestCase):
         self.assertFalse(u.is_superuser)
         self.assertTrue(u.is_staff)
 
+    def test_direct_access_admin_perm_is_removed(self):
+        self.user.user_permissions.add(Permission.objects.get(codename='access_admin'))
+        sso.sync_permissions(self.user, ['Editors'])
+        self.assertFalse(self.fresh().user_permissions.filter(codename='access_admin').exists())
+
     def test_admin_and_staff_never_map_to_groups_or_unmatched(self):
         Group.objects.get_or_create(name='Staff')
         unmatched = sso.sync_permissions(self.user, ['admin', 'staff'])
@@ -338,6 +379,22 @@ class MiddlewareTests(SSOTestCase):
         get.assert_called_once()
         self.assertEqual(resp.status_code, 302)
         self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_recheck_revokes_despite_direct_access_perm(self):
+        user = User.objects.get(openstaxuserprofile__openstax_accounts_uuid=self.uuid)
+        user.user_permissions.add(Permission.objects.get(codename='access_admin'))
+        self.expire()
+        resp, _ = self.get_admin(make_response(200, accounts_payload(self.uuid, roles=())))
+        self.assertEqual(resp.status_code, 302)
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_recheck_keeps_staff_only_session(self):
+        self.expire()
+        with mock.patch('oxauth.sso.requests.get',
+                        return_value=make_response(200, accounts_payload(self.uuid, roles=('staff',)))):
+            resp = self.client.get(reverse('admin:index'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn('_auth_user_id', self.client.session)
 
     def test_recheck_revokes_when_rejected(self):
         self.expire()
@@ -404,3 +461,10 @@ class LoginPageTests(SSOTestCase):
         resp = self.client.get(reverse('wagtailadmin_login'))
         self.assertNotContains(resp, 'Log in with your OpenStax account')
         self.assertContains(resp, 'name="password"')
+
+    def test_django_admin_login_offers_accounts_button(self):
+        resp = self.client.get(reverse('admin:login'), {'next': '/django-admin/errata/'})
+        self.assertContains(resp, 'Log in with your OpenStax account')
+        self.assertContains(resp, '/oxauth/login/?next=/django-admin/errata/')
+        self.assertContains(resp, 'name="password"')
+

@@ -66,14 +66,15 @@ def login_view(request):
     if not user.is_active:
         return _page(request, 'oxauth/no_access.html', 403, display_name=display_name, unmatched_roles=[])
     unmatched = sso.sync_permissions(user, roles)
-    if not sso.can_access_admin(user):
+    home = sso.admin_home(user)
+    if not home:
         return _page(request, 'oxauth/no_access.html', 403,
                      display_name=display_name, unmatched_roles=unmatched)
 
     login(request, user, backend=sso.BACKEND_PATH)
     request.session[sso.SESSION_UUID_KEY] = cookie_uuid
     request.session[sso.SESSION_CHECKED_KEY] = time.time()
-    return HttpResponseRedirect(next_url or reverse('wagtailadmin_home'))
+    return HttpResponseRedirect(next_url or home)
 
 
 class LogoutView(WagtailLogoutView):

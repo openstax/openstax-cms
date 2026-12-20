@@ -121,7 +121,7 @@ class Command(BaseCommand):
         if row['linked_uuid'] and row['linked_uuid'].lower() != row['accounts_uuid'].lower():
             row['status'] = 'UUID_MISMATCH'
         else:
-            row['status'] = 'NEEDS_ROLES' if missing else 'READY'
+            row['status'] = 'NEEDS_ROLES' if missing or not roles else 'READY'
         return row
 
     def find_accounts(self, email):

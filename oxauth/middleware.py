@@ -47,7 +47,7 @@ class AccountsSessionMiddleware:
             logout(request)
             return
         sso.sync_permissions(user, sso.cms_roles(accounts_user))
-        if not sso.can_access_admin(user):
+        if not sso.admin_home(user):
             logout(request)
             return
         request.user = User.objects.get(pk=user.pk)

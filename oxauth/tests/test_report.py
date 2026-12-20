@@ -111,19 +111,25 @@ class ReportTests(TestCase):
     def test_uuid_mismatch(self):
         u = self.user('mis')
         OpenStaxUserProfile.objects.create(user=u, openstax_accounts_id=1, openstax_accounts_uuid=UUID_A)
-        rows, _, _ = self.run_report({'mis@example.com': [account(UUID_B, [])]})
+        rows, _, _ = self.run_report({'mis@example.com': [account(UUID_B, ['Editors'])]})
         self.assertEqual(rows['mis']['status'], 'UUID_MISMATCH')
         self.assertEqual(rows['mis']['linked_uuid'], UUID_A)
 
     def test_linked_uuid_matching_is_not_a_mismatch(self):
         u = self.user('same')
         OpenStaxUserProfile.objects.create(user=u, openstax_accounts_id=1, openstax_accounts_uuid=UUID_A)
-        rows, _, _ = self.run_report({'same@example.com': [account(UUID_A, [])]})
+        rows, _, _ = self.run_report({'same@example.com': [account(UUID_A, ['Editors'])]})
         self.assertEqual(rows['same']['status'], 'READY')
+
+    def test_no_cms_roles_needs_roles_even_with_nothing_suggested(self):
+        self.user('plain')
+        rows, _, _ = self.run_report({'plain@example.com': [account(UUID_A, [])]})
+        self.assertEqual(rows['plain']['suggested_roles'], '')
+        self.assertEqual(rows['plain']['status'], 'NEEDS_ROLES')
 
     def test_email_compare_is_trimmed_and_lowercase_safe(self):
         self.user('caps', email='  Caps@Example.com ')
-        rows, _, g = self.run_report({'Caps@example.com': [account(UUID_A, [])]})
+        rows, _, g = self.run_report({'Caps@example.com': [account(UUID_A, ['Editors'])]})
         self.assertEqual(rows['caps']['status'], 'READY')
         self.assertEqual(rows['caps']['email'], 'Caps@example.com')
 
@@ -132,7 +138,7 @@ class ReportTests(TestCase):
         self.user('good')
         rows, err, _ = self.run_report({
             'bad@example.com': requests.ConnectionError('boom'),
-            'good@example.com': [account(UUID_A, [])],
+            'good@example.com': [account(UUID_A, ['Editors'])],
         })
         self.assertEqual(rows['bad']['status'], 'LOOKUP_FAILED')
         self.assertEqual(rows['good']['status'], 'READY')

@@ -3,8 +3,9 @@ import uuid as uuid_lib
 
 import requests
 from django.conf import settings
-from django.contrib.auth.models import Group, User
-from django.db import transaction
+from django.contrib.auth.models import Group, Permission, User
+from django.db import IntegrityError, transaction
+from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 
 from openstax_accounts.functions import decrypt_cookie
@@ -96,19 +97,26 @@ def _unique_username(base):
     return username
 
 
+def _linked_user(account_uuid, account_id):
+    profile = (OpenStaxUserProfile.objects.select_related('user')
+               .filter(openstax_accounts_uuid=account_uuid).first())
+    if profile is None:
+        return None
+    if profile.openstax_accounts_id != account_id:
+        profile.openstax_accounts_id = account_id
+        profile.save(update_fields=['openstax_accounts_id'])
+    return profile.user
+
+
 @transaction.atomic
 def resolve_user(accounts_user):
     """Find or create the CMS user for an Accounts user. Never matches on names."""
     account_uuid = uuid_lib.UUID(str(accounts_user['uuid']))
     account_id = accounts_user['id']
 
-    profile = (OpenStaxUserProfile.objects.select_related('user')
-               .filter(openstax_accounts_uuid=account_uuid).first())
-    if profile:
-        if profile.openstax_accounts_id != account_id:
-            profile.openstax_accounts_id = account_id
-            profile.save(update_fields=['openstax_accounts_id'])
-        return profile.user
+    user = _linked_user(account_uuid, account_id)
+    if user:
+        return user
 
     emails = verified_emails(accounts_user)
     candidates = {}
@@ -117,24 +125,30 @@ def resolve_user(accounts_user):
                                      openstaxuserprofile__isnull=True):
             candidates[u.pk] = u
 
-    if len(candidates) == 1:
-        user = next(iter(candidates.values()))
-    else:
-        if candidates:
-            logger.warning('Several CMS users share the email of Accounts user %s; creating a new user',
-                           account_uuid)
-        email = emails[0] if emails else ''
-        user = User(
-            username=_unique_username(email or f'accounts-{account_uuid}'),
-            email=email,
-            first_name=(accounts_user.get('first_name') or '')[:150],
-            last_name=(accounts_user.get('last_name') or '')[:150],
-        )
-        user.set_unusable_password()
-        user.save()
-
-    OpenStaxUserProfile.objects.create(
-        user=user, openstax_accounts_id=account_id, openstax_accounts_uuid=account_uuid)
+    try:
+        with transaction.atomic():
+            if len(candidates) == 1:
+                user = next(iter(candidates.values()))
+            else:
+                if candidates:
+                    logger.warning('Several CMS users share the email of Accounts user %s; creating a new user',
+                                   account_uuid)
+                email = emails[0] if emails else ''
+                user = User(
+                    username=_unique_username(email or f'accounts-{account_uuid}'),
+                    email=email,
+                    first_name=(accounts_user.get('first_name') or '')[:150],
+                    last_name=(accounts_user.get('last_name') or '')[:150],
+                )
+                user.set_unusable_password()
+                user.save()
+            OpenStaxUserProfile.objects.create(
+                user=user, openstax_accounts_id=account_id, openstax_accounts_uuid=account_uuid)
+    except IntegrityError:
+        # A concurrent first login for the same account linked it first.
+        user = _linked_user(account_uuid, account_id)
+        if user is None:
+            raise
     return user
 
 
@@ -145,6 +159,9 @@ def sync_permissions(user, roles):
     user.is_superuser = is_admin
     user.is_staff = is_admin or STAFF_ROLE in lowered
     user.save(update_fields=['is_superuser', 'is_staff'])
+    # The 2022 SSO login granted admins this directly; now only roles may let someone in.
+    user.user_permissions.remove(*Permission.objects.filter(
+        content_type__app_label='wagtailadmin', codename='access_admin'))
 
     groups = {g.name.casefold(): g for g in Group.objects.all()}
     matched = {}
@@ -163,9 +180,16 @@ def sync_permissions(user, roles):
     return unmatched
 
 
-def can_access_admin(user):
+def admin_home(user):
+    """Where the user may go: the Wagtail admin, the Django admin for staff-only users, or None."""
     fresh = User.objects.get(pk=user.pk)
-    return fresh.is_active and fresh.has_perm('wagtailadmin.access_admin')
+    if not fresh.is_active:
+        return None
+    if fresh.has_perm('wagtailadmin.access_admin'):
+        return reverse('wagtailadmin_home')
+    if fresh.is_staff:
+        return reverse('admin:index')
+    return None
 
 
 def absolute_url(request, path):
