@@ -42,7 +42,8 @@ class AccountsSessionMiddleware:
             logout(request)
             return
 
-        user = User.objects.filter(pk=request.session.get(SESSION_KEY)).first()
+        user = User.objects.filter(pk=request.session.get(SESSION_KEY),
+                                   openstaxuserprofile__openstax_accounts_uuid=session_uuid).first()
         if user is None:
             logout(request)
             return

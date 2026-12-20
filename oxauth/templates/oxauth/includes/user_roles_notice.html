@@ -9,6 +9,7 @@
             <p>To change their access, <a href="{{ accounts_admin_url }}">open their record in OpenStax Accounts</a> and edit the roles on the "{{ app_name }}" app under Apps &amp; access.</p>
         {% else %}
             <p>This person hasn't logged in with an OpenStax account yet. When they do, the CMS replaces the Administrator setting and the groups on the Roles tab with the roles on the "{{ app_name }}" app in their <a href="{{ accounts_admin_url }}">OpenStax Accounts</a> record (Apps &amp; access). Until then, the settings here apply to password logins.</p>
+            <p>Their first OpenStax login finds this user only if a verified email on their Accounts record matches the email here. If it doesn't, paste their Accounts UUID into "OpenStax Accounts UUID" on the Account tab before they log in. Otherwise the CMS creates a second user for them.</p>
         {% endif %}
         <p>The role "admin" makes someone an Administrator. "staff" gives Django admin access (errata, partners). Any other role puts them in the CMS group with the same name.</p>
     {% endhelp_block %}

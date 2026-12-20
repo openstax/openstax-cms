@@ -284,6 +284,14 @@ form stays until everyone has switched; a later PR removes it.
   user the winner linked.
   Never match by name: the 2022 version matched on display name, which merges
   two people with the same name into one user.
+- **Manual links:** superusers can set "OpenStax Accounts UUID" on the Wagtail
+  user edit page to link someone before their first login (when their emails
+  differ) or to move a link off an accidental duplicate user. The form checks the
+  uuid against Accounts (`uuid:` search, which ignores the searchable flag that
+  limits `email:` searches to opted-in addresses). It needs a custom user
+  viewset, so `INSTALLED_APPS` lists `oxauth.wagtail_users.WagtailUsersConfig`
+  instead of `wagtail.users`. Unlinking ends that person's Accounts session at
+  the next recheck.
 - `AccountsSessionMiddleware` acts only on sessions logged in through
   `oxauth.backends.AccountsBackend`. It logs the user out when the cookie goes
   away or changes uuid, or when a recheck finds no access. If Accounts is down

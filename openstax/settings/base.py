@@ -271,7 +271,7 @@ INSTALLED_APPS = [
     'wagtail.admin',
     'wagtail.documents',
     'wagtail.snippets',
-    'wagtail.users',
+    'oxauth.wagtail_users.WagtailUsersConfig',
     'wagtail.images',
     'wagtail.embeds',
     'wagtail.search',

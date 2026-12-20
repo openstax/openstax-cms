@@ -55,7 +55,7 @@ class ReportTests(TestCase):
 
         out = io.StringIO()
         err = io.StringIO()
-        with mock.patch('oxauth.management.commands.accounts_sso_report.requests.get', side_effect=fake_get) as g:
+        with mock.patch('oxauth.sso.requests.get', side_effect=fake_get) as g:
             call_command('accounts_sso_report', stdout=out, stderr=err, **opts)
         rows = list(csv.DictReader(io.StringIO(out.getvalue())))
         return {r['username']: r for r in rows}, err.getvalue(), g
@@ -173,7 +173,7 @@ class ReportTests(TestCase):
         import os, tempfile
         self.user('ann')
         path = os.path.join(tempfile.mkdtemp(), 'r.csv')
-        with mock.patch('oxauth.management.commands.accounts_sso_report.requests.get'):
+        with mock.patch('oxauth.sso.requests.get'):
             call_command('accounts_sso_report', skip_lookup=True, output=path, stderr=io.StringIO())
         with open(path) as f:
             self.assertEqual(next(csv.DictReader(f))['username'], 'ann')

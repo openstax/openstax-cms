@@ -8,7 +8,8 @@ from django.db import IntegrityError, transaction
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 
-from openstax_accounts.functions import decrypt_cookie
+from oauthlib.oauth2 import OAuth2Error
+from openstax_accounts.functions import decrypt_cookie, get_token
 
 from .models import OpenStaxUserProfile
 
@@ -21,6 +22,7 @@ ADMIN_ROLE = 'admin'
 STAFF_ROLE = 'staff'
 RESERVED_ROLES = {ADMIN_ROLE, STAFF_ROLE}
 ACCOUNTS_TIMEOUT_SECONDS = 5
+ACCOUNTS_SEARCH_TIMEOUT_SECONDS = 10
 
 
 class AccountsUnavailable(Exception):
@@ -69,6 +71,29 @@ def fetch_accounts_user(sso_cookie_value):
     if not isinstance(data, dict):
         raise AccountsUnavailable('Accounts returned an unexpected body')
     return data
+
+
+def search_accounts(query, token):
+    """Accounts users matching a search such as 'uuid:<uuid>', using the CMS app's token."""
+    response = requests.get(
+        settings.USERS_QUERY.rstrip('?'),
+        params={'q': query},
+        headers={'Authorization': f'Bearer {token}'},
+        timeout=ACCOUNTS_SEARCH_TIMEOUT_SECONDS,
+    )
+    response.raise_for_status()
+    return response.json().get('items', [])
+
+
+def find_account_by_uuid(account_uuid):
+    """The Accounts user with this uuid, or None if there is none."""
+    try:
+        items = search_accounts(f'uuid:{account_uuid}', get_token()['access_token'])
+    except (requests.RequestException, OAuth2Error, ValueError, KeyError) as exc:
+        logger.warning('Could not look up Accounts uuid %s', account_uuid, exc_info=True)
+        raise AccountsUnavailable(str(exc)) from exc
+    wanted = str(account_uuid).lower()
+    return next((item for item in items if str(item.get('uuid', '')).lower() == wanted), None)
 
 
 def cms_roles(accounts_user):

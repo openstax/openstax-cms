@@ -396,6 +396,13 @@ class MiddlewareTests(SSOTestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertIn('_auth_user_id', self.client.session)
 
+    def test_unlinking_logs_out_at_next_recheck(self):
+        OpenStaxUserProfile.objects.filter(openstax_accounts_uuid=self.uuid).delete()
+        self.expire()
+        resp, _ = self.get_admin(make_response(200, accounts_payload(self.uuid)))
+        self.assertEqual(resp.status_code, 302)
+        self.assertNotIn('_auth_user_id', self.client.session)
+
     def test_recheck_revokes_when_rejected(self):
         self.expire()
         resp, _ = self.get_admin(make_response(401))
@@ -480,6 +487,7 @@ class RolesNoticeTests(SSOTestCase):
             user=self.person, openstax_accounts_id=42, openstax_accounts_uuid=uuid.uuid4())
         resp = self.client.get(reverse('wagtailusers_users:edit', args=[self.person.pk]))
         self.assertContains(resp, 'their roles are set in OpenStax Accounts')
+        self.assertContains(resp, 'name="accounts_uuid"')
         self.assertContains(resp, f'{ACCOUNTS}/admin/users/42/edit')
         self.assertContains(resp, 'every 10 minutes')
 
@@ -503,8 +511,98 @@ class RolesNoticeTests(SSOTestCase):
 
     @override_settings(ACCOUNTS_SSO_LOGIN=False)
     def test_no_notices_when_flag_off(self):
-        for url in (reverse('wagtailusers_users:edit', args=[self.person.pk]),
-                    reverse('wagtailusers_groups:edit', args=[self.group.pk])):
-            resp = self.client.get(url)
-            self.assertEqual(resp.status_code, 200)
-            self.assertNotContains(resp, 'OpenStax Accounts')
+        resp = self.client.get(reverse('wagtailusers_users:edit', args=[self.person.pk]))
+        self.assertNotContains(resp, "hasn't logged in with an OpenStax account yet")
+        self.assertContains(resp, 'name="accounts_uuid"')
+        resp = self.client.get(reverse('wagtailusers_groups:edit', args=[self.group.pk]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertNotContains(resp, 'Who is in it is set in OpenStax Accounts')
+
+
+class AccountsUuidFieldTests(SSOTestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser('root', 'root@openstax.org', 'pw')
+        self.client.force_login(self.admin)
+        self.person = User.objects.create_user('jo', 'old-address@openstax.org')
+        self.uuid = uuid.uuid4()
+        token = mock.patch('oxauth.sso.get_token', return_value={'access_token': 'tok'})
+        token.start()
+        self.addCleanup(token.stop)
+
+    def accounts_search(self, items=(), **kwargs):
+        resp = mock.Mock()
+        resp.json.return_value = {'items': list(items)}
+        resp.raise_for_status.return_value = None
+        return mock.patch('oxauth.sso.requests.get', return_value=resp, **kwargs)
+
+    def post_edit(self, **overrides):
+        data = {'username': self.person.username, 'email': self.person.email, 'first_name': 'Jo',
+                'last_name': 'Writer', 'is_active': 'on', 'password1': '', 'password2': ''}
+        data.update(overrides)
+        return self.client.post(reverse('wagtailusers_users:edit', args=[self.person.pk]), data)
+
+    def link(self, user, account_uuid, account_id=7):
+        return OpenStaxUserProfile.objects.create(
+            user=user, openstax_accounts_id=account_id, openstax_accounts_uuid=account_uuid)
+
+    def test_linked_uuid_routes_first_login_to_this_user(self):
+        with self.accounts_search([{'id': 42, 'uuid': str(self.uuid)}]) as get:
+            resp = self.post_edit(accounts_uuid=str(self.uuid))
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(get.call_args.kwargs['params'], {'q': f'uuid:{self.uuid}'})
+        self.assertEqual(get.call_args.kwargs['headers'], {'Authorization': 'Bearer tok'})
+        self.assertEqual(OpenStaxUserProfile.objects.get(user=self.person).openstax_accounts_id, 42)
+
+        self.client.logout()
+        self.make_group('Editors')
+        users_before = User.objects.count()
+        _, resp = self.sign_in(self.uuid)
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(self.client.session['_auth_user_id'], str(self.person.pk))
+        self.assertEqual(User.objects.count(), users_before)
+
+    def test_uuid_linked_to_another_user_is_refused(self):
+        self.link(User.objects.create_user('other'), self.uuid)
+        with self.accounts_search() as get:
+            resp = self.post_edit(accounts_uuid=str(self.uuid))
+        self.assertContains(resp, 'already linked to the CMS user')
+        get.assert_not_called()
+        self.assertFalse(OpenStaxUserProfile.objects.filter(user=self.person).exists())
+
+    def test_unknown_uuid_is_refused(self):
+        with self.accounts_search([]):
+            resp = self.post_edit(accounts_uuid=str(self.uuid))
+        self.assertContains(resp, 'No OpenStax account has this UUID')
+        self.assertFalse(OpenStaxUserProfile.objects.filter(user=self.person).exists())
+
+    def test_accounts_down_is_refused(self):
+        with self.accounts_search(side_effect=requests.ConnectionError()):
+            resp = self.post_edit(accounts_uuid=str(self.uuid))
+        self.assertContains(resp, 'reach OpenStax Accounts to check this UUID')
+        self.assertFalse(OpenStaxUserProfile.objects.filter(user=self.person).exists())
+
+    def test_blank_unlinks(self):
+        self.link(self.person, self.uuid)
+        with self.accounts_search() as get:
+            resp = self.post_edit(accounts_uuid='')
+        self.assertEqual(resp.status_code, 302)
+        get.assert_not_called()
+        self.assertFalse(OpenStaxUserProfile.objects.filter(user=self.person).exists())
+
+    def test_unchanged_uuid_skips_lookup(self):
+        self.link(self.person, self.uuid)
+        with self.accounts_search() as get:
+            resp = self.post_edit(accounts_uuid=str(self.uuid))
+        self.assertEqual(resp.status_code, 302)
+        get.assert_not_called()
+
+    def test_non_superuser_cannot_change_link(self):
+        editor = User.objects.create_user('editor', 'ed@openstax.org')
+        editor.user_permissions.add(Permission.objects.get(codename='access_admin'),
+                                    Permission.objects.get(codename='change_user'))
+        self.client.force_login(editor)
+        with self.accounts_search() as get:
+            resp = self.post_edit(accounts_uuid=str(self.uuid))
+        self.assertEqual(resp.status_code, 302)
+        get.assert_not_called()
+        self.assertFalse(OpenStaxUserProfile.objects.filter(user=self.person).exists())

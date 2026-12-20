@@ -1,13 +1,12 @@
 import csv
 
 import requests
-from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.management.base import BaseCommand
 from django.db.models import F
 from openstax_accounts.functions import get_token
 
-from oxauth.sso import cms_roles
+from oxauth.sso import cms_roles, search_accounts
 
 COLUMNS = [
     'username', 'email', 'full_name', 'is_superuser', 'is_staff', 'cms_groups', 'last_login',
@@ -125,11 +124,4 @@ class Command(BaseCommand):
         return row
 
     def find_accounts(self, email):
-        response = requests.get(
-            settings.USERS_QUERY.rstrip('?'),
-            params={'q': f'email:{email}'},
-            headers={'Authorization': f'Bearer {self.token}'},
-            timeout=10,
-        )
-        response.raise_for_status()
-        return response.json().get('items', [])
+        return search_accounts(f'email:{email}', self.token)
