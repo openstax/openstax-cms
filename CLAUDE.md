@@ -6,7 +6,7 @@ OpenStax CMS is a content management system built with **Wagtail CMS** on top of
 
 ## Technology Stack
 
-- **Framework**: Django 5.2
+- **Framework**: Django 6.0
 - **CMS**: Wagtail 7.4 (LTS)
 - **Database**: PostgreSQL (≥ 13) or SQLite
 - **Language**: Python ≥ 3.11 (project virtualenv runs 3.14)
@@ -251,6 +251,56 @@ Service: `pages/promote_home.py` (`promote_to_home(flex_page, user)`); view/hook
 `pages/views_promote.py`, `pages/wagtail_hooks.py`. Rollback = revision revert.
 Note: `RootPage.max_count = 1` is dead code (MTI — `RootPage.objects.count()`
 includes FlexPages), left in place deliberately.
+
+## Admin Login with OpenStax Accounts (`oxauth/`)
+
+Off unless `ACCOUNTS_SSO_LOGIN=True`. When on, the Wagtail login page shows a
+"Log in with your OpenStax account" button above the password form. The password
+form stays until everyone has switched; a later PR removes it.
+
+- **Identity** comes from decrypting the Accounts SSO cookie (`SSO_COOKIE_NAME`,
+  `SSO_SIGNATURE_PUBLIC_KEY`, `SSO_ENCRYPTION_PRIVATE_KEY`, all per environment)
+  with `openstax_accounts.functions.decrypt_cookie`. The cookie holds only
+  `name` and `uuid`.
+- **Roles** come from `GET {ACCOUNTS_URL}/api/user`, called server-side with only
+  the SSO cookie forwarded (the same pattern as Assignments). The roles on the
+  `ACCOUNTS_CMS_APP_NAME` application ("OpenStax CMS") are set by Accounts admins
+  under "Apps & access".
+- **Role mapping:** `admin` makes a superuser, `staff` sets `is_staff` (Django
+  admin: Errata, Partners), and any other role names a Wagtail group,
+  case-insensitive. Login and the middleware recheck (every
+  `ACCOUNTS_ROLE_RECHECK_SECONDS`) overwrite the user's groups and both flags,
+  and remove any direct `wagtailadmin.access_admin` permission (the 2022 login
+  granted it to admins), so only roles let someone in. A `staff`-only user lands
+  in the Django admin, whose login page also shows the Accounts button.
+- **Admin notices:** with the flag on, the Wagtail user create/edit pages and
+  the group pages say that roles and group membership come from Accounts and link
+  to the user's Accounts record (`oxauth/templates/wagtailusers/`,
+  `oxauth_tags`). Group permissions are still edited in the CMS; renaming a group
+  drops its members until the Accounts role is renamed to match.
+- **Linking users:** `OpenStaxUserProfile` (uuid), then exactly one active user
+  with a matching verified email, then a new user with an unusable password.
+  The uuid is unique; a concurrent first login that loses the race returns the
+  user the winner linked.
+  Never match by name: the 2022 version matched on display name, which merges
+  two people with the same name into one user.
+- **Manual links:** superusers can set "OpenStax Accounts UUID" on the Wagtail
+  user edit page to link someone before their first login (when their emails
+  differ) or to move a link off an accidental duplicate user. The form checks the
+  uuid against Accounts (`uuid:` search, which ignores the searchable flag that
+  limits `email:` searches to opted-in addresses). It needs a custom user
+  viewset, so `INSTALLED_APPS` lists `oxauth.wagtail_users.WagtailUsersConfig`
+  instead of `wagtail.users`. Unlinking ends that person's Accounts session at
+  the next recheck.
+- `AccountsSessionMiddleware` acts only on sessions logged in through
+  `oxauth.backends.AccountsBackend`. It logs the user out when the cookie goes
+  away or changes uuid, or when a recheck finds no access. If Accounts is down
+  it keeps the session.
+- The app keeps the name `oxauth` so its existing table and migrations
+  (0001-0002, deployed in 2022) carry over. Don't rename it.
+- `manage.py accounts_sso_report` (read-only) writes a CSV of active CMS users
+  with their Accounts match and the roles they still need. Run it before
+  turning the flag on in an environment.
 
 ## Server-side PostHog Events
 

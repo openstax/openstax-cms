@@ -1,0 +1,7 @@
+{% extends "wagtailusers/groups/create.html" %}
+{% load oxauth_tags %}
+
+{% block form_content %}
+    {% accounts_group_notice object %}
+    {{ block.super }}
+{% endblock %}

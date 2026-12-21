@@ -1,0 +1,7 @@
+{% extends "wagtailusers/users/create.html" %}
+{% load oxauth_tags %}
+
+{% block form_content %}
+    {% accounts_user_roles_notice None %}
+    {{ block.super }}
+{% endblock %}
