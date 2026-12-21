@@ -322,7 +322,9 @@ class ErrataAdminDefaultQueueFilterTest(TestCase):
                                 dev_standard_1_description="Test", dev_standard_2_description="Test",
                                 dev_standard_3_description="Test", dev_standard_4_description="Test")
         homepage.add_child(instance=book_index)
-        test_image = SimpleUploadedFile(name='openstax.png', content=open("pages/static/images/openstax.png", 'rb').read())
+        with open("pages/static/images/openstax.png", 'rb') as image_file:
+            image_content = image_file.read()
+        test_image = SimpleUploadedFile(name='openstax.png', content=image_content)
         test_doc = Document.objects.create(title='Test Doc', file=test_image)
         book = Book(cnx_id='d50f6e32-0fda-46ef-a362-9bd36ca7c97d', title='University Physics',
                     salesforce_abbreviation='University Phys (Calc)', salesforce_name='University Physics',
@@ -392,7 +394,9 @@ class ErrataAdminBulkActionsTest(TestCase):
                                 dev_standard_1_description="Test", dev_standard_2_description="Test",
                                 dev_standard_3_description="Test", dev_standard_4_description="Test")
         homepage.add_child(instance=book_index)
-        test_image = SimpleUploadedFile(name='openstax.png', content=open("pages/static/images/openstax.png", 'rb').read())
+        with open("pages/static/images/openstax.png", 'rb') as image_file:
+            image_content = image_file.read()
+        test_image = SimpleUploadedFile(name='openstax.png', content=image_content)
         test_doc = Document.objects.create(title='Test Doc', file=test_image)
         self.book = Book(cnx_id='d50f6e32-0fda-46ef-a362-9bd36ca7c97d', title='University Physics',
                           salesforce_abbreviation='University Phys (Calc)', salesforce_name='University Physics',
@@ -560,7 +564,9 @@ class ErrataDashboardTest(TestCase):
                                 dev_standard_1_description="Test", dev_standard_2_description="Test",
                                 dev_standard_3_description="Test", dev_standard_4_description="Test")
         homepage.add_child(instance=book_index)
-        test_image = SimpleUploadedFile(name='openstax.png', content=open("pages/static/images/openstax.png", 'rb').read())
+        with open("pages/static/images/openstax.png", 'rb') as image_file:
+            image_content = image_file.read()
+        test_image = SimpleUploadedFile(name='openstax.png', content=image_content)
         test_doc = Document.objects.create(title='Test Doc', file=test_image)
         self.book = Book(cnx_id='d50f6e32-0fda-46ef-a362-9bd36ca7c97d', title='University Physics',
                           salesforce_abbreviation='University Phys (Calc)', salesforce_name='University Physics',
