@@ -289,19 +289,6 @@ class Partner(models.Model):
         else:
             return mark_safe(u'<img src="" />')
 
-    # TODO: the next three methods about reviews should be removed once the FE is updated to not expect them
-    @property
-    def reviews(self):
-        return []
-
-    @property
-    def average_rating(self):
-        return {'rating__avg': 0.0}
-
-    @property
-    def rating_count(self):
-        return 0
-
 
 class PartnerFieldNameMapping(models.Model):
     salesforce_name = models.CharField(max_length=255)
