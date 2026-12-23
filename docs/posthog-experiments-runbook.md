@@ -25,7 +25,8 @@ read it in the frontend, and read the result.
 
 ## 3. Wire the frontend (os-webview)
 
-- Read the flag with `useExperiment('<flag-key>')` from `~/helpers/posthog`.
+- Call `useExperimentReader()` from `~/helpers/posthog`. It returns a reader
+  function; call it with the flag key: `const read = useExperimentReader(); read('<flag-key>')`.
 - Render the variant. **Reading the flag auto-fires the `$feature_flag_called`
   exposure event** — that's your experiment denominator, no extra code.
 - Keep variants visually compatible to avoid flicker (a label swap is in-place; an
@@ -59,19 +60,34 @@ thank-you notes), capture server-side so they're counted regardless of cookie
 consent or ad-blockers:
 
 ```python
-from shared.analytics import capture
+from shared.analytics import browser_ids, capture
 
 capture(
     'errata_submitted',
-    distinct_id=<accounts uuid or None>,
-    properties={'form_type': 'errata', 'source': 'server'},
+    {'form_type': 'errata'},
+    account_uuid=<accounts uuid or None>,
+    browser=browser_ids(request),
 )
 ```
 
+- **Identity, in order:** the signed-in account UUID (identified); else the
+  browser's distinct ID (no person profile); else the SDK makes a personless ID.
+- **Form fields:** the browser posts `posthog_distinct_id`, `posthog_session_id`
+  and `page_path` with the form. CloudFront strips cookies and headers on
+  `/apps/cms/api/*`, so the body is the only way they arrive. Any can be missing
+  or empty. `browser_ids()` drops invalid values: the session ID must be a UUID,
+  the distinct ID at most 200 characters, the page path must start with `/` and
+  be at most 255 characters.
+- **Sent on every event:** `source: 'server'` and `environment`. The session ID
+  goes out as `$session_id` and the path as `page_path`, when present.
+- The browser must not also send `errata_submitted` or `thankyou_note_submitted`.
+  The server owns them.
+
 - It's a **hard no-op unless `POSTHOG_API_KEY` is set**, so local dev and CI are
   unaffected.
-- Already wired into errata submissions (`errata/models.py`) and donation
-  thank-you notes (`donations/signals.py`).
+- Already wired into errata submissions (`ErrataView.perform_create` in
+  `errata/views.py`) and donation thank-you notes (`ThankYouNoteViewSet.post` in
+  `donations/views.py`). Admin edits and imports send nothing.
 - **Downloads are not captured server-side** — book PDFs/resources are served as
   direct CDN URLs that never pass through Django. They stay on the existing GTM
   client-side tags (`resource_downloaded`, `book_engagement_clicked`).

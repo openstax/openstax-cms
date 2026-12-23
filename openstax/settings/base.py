@@ -183,6 +183,7 @@ MIDDLEWARE = [
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'oxauth.middleware.AccountsSessionMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'wagtail.contrib.redirects.middleware.RedirectMiddleware',
@@ -190,6 +191,7 @@ MIDDLEWARE = [
 
 AUTHENTICATION_BACKENDS = (
     'django.contrib.auth.backends.ModelBackend',
+    'oxauth.backends.AccountsBackend',
 )
 
 TEMPLATES = [
@@ -269,7 +271,7 @@ INSTALLED_APPS = [
     'wagtail.admin',
     'wagtail.documents',
     'wagtail.snippets',
-    'wagtail.users',
+    'oxauth.wagtail_users.WagtailUsersConfig',
     'wagtail.images',
     'wagtail.embeds',
     'wagtail.search',
@@ -440,33 +442,26 @@ WAGTAIL_AI = {
         },
     },
     "IMAGE_DESCRIPTION_BACKEND": "default",
-    # Image description uses the django-ai-core agent path, which sends images
-    # as OpenAI `image_url` content blocks. any-llm 0.20.3's Anthropic provider
-    # doesn't translate that block (Anthropic expects `image`/`source`), so route
-    # image requests to OpenAI, whose native format is `image_url`. Text prompts
-    # stay on the Anthropic "default" provider. Revert to "default" once any-llm
-    # is upgraded to >=1.x (its Anthropic provider converts the block).
+    # wagtail-ai hardcodes "data:image/jpeg" on the image it uploads, and
+    # Anthropic rejects a payload whose bytes don't match that media type. Our
+    # WAGTAILIMAGES_FORMAT_CONVERSIONS turns every rendition into webp, so the
+    # rendition sent for alt text has to be pinned back to jpeg.
+    "IMAGE_DESCRIPTION_RENDITION_FILTER": "max-800x600|format-jpeg",
+    # Alt text is cheap and high-volume, so it gets its own alias on a smaller
+    # model instead of the "default" Sonnet one (mirrors the BACKENDS split).
     "IMAGE_DESCRIPTION_PROVIDER": "image_description",
     "PROVIDERS": {
         "default": {
             "provider": "anthropic",
             "model": os.getenv("WAGTAIL_AI_AGENT_MODEL", "claude-sonnet-4-6"),
         },
-        "image_description": {  # OpenAI vision: any-llm passes image_url natively
-            "provider": "openai",
-            "model": os.getenv("WAGTAIL_AI_IMAGE_DESCRIPTION_MODEL", "gpt-4o-mini"),
+        "image_description": {
+            "provider": "anthropic",
+            "model": os.getenv(
+                "WAGTAIL_AI_IMAGE_DESCRIPTION_MODEL", "claude-haiku-4-5-20251001"
+            ),
         },
-        # Content feedback is the only agent that requests structured output
-        # (response_format). any-llm 0.20.3's Anthropic provider raises
-        # UnsupportedParameterError on it (Anthropic has no OpenAI-style JSON
-        # mode), so route it to OpenAI, whose provider supports response_format.
-        # ContentFeedbackAgent hardcodes provider_alias="default" with no setting
-        # to override it, so ai_assist.agent_patches points it at this alias.
-        # Revert to "default" once any-llm is upgraded to >=1.x.
-        "content_feedback": {
-            "provider": "openai",
-            "model": os.getenv("WAGTAIL_AI_CONTENT_FEEDBACK_MODEL", "gpt-4o-mini"),
-        },
+        # Anthropic has no embedding models, so embeddings stay on OpenAI.
         "embedding": {
             "provider": "openai",
             "model": os.getenv("WAGTAIL_AI_EMBEDDING_MODEL", "text-embedding-3-small"),
@@ -509,6 +504,16 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.AllowAny',
     ),
+    # CloudFront and the load balancer each append an address to
+    # X-Forwarded-For, so the client is second from the end. Anything before
+    # that is whatever the client sent.
+    'NUM_PROXIES': 2,
+    'DEFAULT_THROTTLE_RATES': {
+        # Per-IP cap on anonymous errata submissions (ErrataSubmitThrottle).
+        # Shared across workers only when a shared cache backend is configured;
+        # with the default local-memory cache the limit is per process.
+        'errata_submit': os.environ.get('ERRATA_SUBMIT_THROTTLE_RATE', '15/hour'),
+    },
 }
 
 ###########
@@ -622,6 +627,12 @@ SIGNATURE_PUBLIC_KEY = os.getenv('SSO_SIGNATURE_PUBLIC_KEY',
                                  -----END PUBLIC KEY-----")
 ENCRYPTION_PRIVATE_KEY = os.getenv('SSO_ENCRYPTION_PRIVATE_KEY', "c6d9b8683fddce8f2a39ac0565cf18ee")
 
+# Wagtail admin login with an OpenStax Accounts session (see oxauth/)
+ACCOUNTS_SSO_LOGIN = os.getenv('ACCOUNTS_SSO_LOGIN') == 'True'
+ACCOUNTS_CMS_APP_NAME = os.getenv('ACCOUNTS_CMS_APP_NAME', 'OpenStax CMS')
+ACCOUNTS_ROLE_RECHECK_SECONDS = int(os.getenv('ACCOUNTS_ROLE_RECHECK_SECONDS', '600'))
+ACCOUNTS_SSO_HELP_URL = os.getenv('ACCOUNTS_SSO_HELP_URL', '')
+
 ###########
 # Wagtail #
 ###########
@@ -635,6 +646,9 @@ WAGTAIL_GRAVATAR_PROVIDER_URL = '//www.gravatar.com/avatar'
 WAGTAILADMIN_EXTERNAL_LINK_CONVERSION = 'exact'
 WAGTAIL_REDIRECTS_FILE_STORAGE = 'cache'
 WAGTAILFORMS_HELP_TEXT_ALLOW_HTML = True
+# Autosave duplicates new InlinePanel rows on unpublished pages when the child model uses
+# multi-table inheritance (Book subjects/resources): Wagtail sends back `<prefix>-id`, but our key field is `<parent>_ptr`.
+WAGTAIL_AUTOSAVE_INTERVAL = 0
 
 WAGTAILSEARCH_BACKENDS = {
     'default': {
