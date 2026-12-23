@@ -2,13 +2,18 @@
 directly from a small static registry plus live Partner data - no separate
 admin-managed mapping tables to keep in sync.
 
-To add a new filterable field: sync it from Salesforce (Partner model field +
-update_partners.py's SOQL query), then add one entry under the right category
-below (or a new category block). To remove a field from the filter menu,
-delete its entry here; to stop syncing it entirely, also remove it from the
-Partner model + SOQL query.
+To show a field that is already synced, add one entry under the right category
+below (or a new category block). A field that is new to the CMS also needs:
 
-A field only actually appears if at least one visible Partner currently has
+1. a Partner model field and its migration
+2. the SOQL query and the assignment in update_partners.py
+3. PartnerSerializer.Meta.fields, because the site filters on that API's
+   output and a field missing from it matches no partners
+
+To remove a field from the filter menu, delete its entry here; to stop syncing
+it entirely, also undo the three steps above.
+
+A field only actually appears if at least one partner on the website has
 it set - computed live here, not stored. ``affordability_cost`` is the one
 exception (ALWAYS_VISIBLE_FIELDS): it's the semicolon-delimited cost-bucket
 string, not a boolean flag, and is always shown regardless of usage.
@@ -165,9 +170,8 @@ _validate_partner_filter_registry()
 def _used_field_names(field_names):
     checked = [name for name in field_names if name not in ALWAYS_VISIBLE_FIELDS]
     used = {name for name in field_names if name in ALWAYS_VISIBLE_FIELDS}
-    visible_partners = Partner.objects.filter(visible_on_website=True)
     if checked:
-        for row in visible_partners.values(*checked).iterator():
+        for row in Partner.objects.on_website().values(*checked).iterator():
             used.update(name for name, value in row.items() if value)
     return used
 
@@ -195,7 +199,7 @@ def field_name_mapping():
 
 def partner_type_choices():
     return sorted(
-        Partner.objects.filter(visible_on_website=True)
+        Partner.objects.on_website()
         .exclude(partner_type__isnull=True)
         .exclude(partner_type="")
         .values_list("partner_type", flat=True)

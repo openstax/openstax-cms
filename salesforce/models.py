@@ -161,7 +161,17 @@ class SalesforceForms(models.Model):
         verbose_name_plural = "Salesforce Forms"
 
 
+class PartnerQuerySet(models.QuerySet):
+    def on_website(self):
+        # The partners page also hides partners with no level.
+        return self.filter(
+            visible_on_website=True, partnership_level__isnull=False,
+        ).exclude(partnership_level='')
+
+
 class Partner(models.Model):
+    objects = PartnerQuerySet.as_manager()
+
     salesforce_id = models.CharField(max_length=255, blank=True, null=True, help_text="The partner solution ID from Salesforce")
     partner_name = models.CharField(max_length=255, blank=True, null=True)
     partner_logo = models.ImageField(upload_to='partner_logos/', null=True, blank=True)

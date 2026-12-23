@@ -2,7 +2,7 @@ import requests
 from django.core.management.base import BaseCommand
 from django.core.files.base import ContentFile
 
-from global_settings.functions import invalidate_cloudfront_caches
+from global_settings.functions import invalidate_cloudfront_caches, request_page_invalidation
 from salesforce.models import Partner
 from salesforce.salesforce import Salesforce
 
@@ -287,3 +287,5 @@ class Command(BaseCommand):
             stale_partners.delete()
 
             invalidate_cloudfront_caches('salesforce/partners')
+            # The filter menu is part of the partners page response.
+            request_page_invalidation()

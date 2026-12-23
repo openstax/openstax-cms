@@ -11,7 +11,7 @@ from salesforce.models import Partner
 class PartnersPageDelegationTests(TestCase):
     def setUp(self):
         Partner.objects.create(
-            partner_name="Acme", visible_on_website=True,
+            partner_name="Acme", visible_on_website=True, partnership_level="Full",
             adaptivity_adaptive_presentation=True, partner_type="AI")
 
     def test_category_mapping_matches_partner_filters(self):
