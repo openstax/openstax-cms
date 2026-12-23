@@ -34,7 +34,7 @@ def accounts_payload(account_uuid, roles=('Editors',), emails=(('jo@openstax.org
         'id': account_id, 'uuid': str(account_uuid), 'first_name': first, 'last_name': last,
         'applications': [{'id': 1, 'name': app, 'roles': list(roles)},
                          {'id': 2, 'name': 'Other', 'roles': ['admin']}],
-        'contact_infos': [{'type': 'EmailAddress', 'value': e, 'verified': v} for e, v in emails],
+        'contact_infos': [{'type': 'EmailAddress', 'value': e, 'is_verified': v} for e, v in emails],
     }
 
 

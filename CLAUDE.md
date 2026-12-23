@@ -280,8 +280,10 @@ form stays until everyone has switched; a later PR removes it.
   drops its members until the Accounts role is renamed to match.
 - **Linking users:** `OpenStaxUserProfile` (uuid), then exactly one active user
   with a matching verified email, then a new user with an unusable password.
-  The uuid is unique; a concurrent first login that loses the race returns the
-  user the winner linked.
+  The API sends that flag as `is_verified` (Accounts' `ContactInfoRepresenter`
+  renames `verified`); reading `verified` matches no one and every first login
+  makes a new user. The uuid is unique; a concurrent first login that loses
+  the race returns the user the winner linked.
   Never match by name: the 2022 version matched on display name, which merges
   two people with the same name into one user.
 - **Manual links:** superusers can set "OpenStax Accounts UUID" on the Wagtail
