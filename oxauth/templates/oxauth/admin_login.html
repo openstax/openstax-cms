@@ -1,0 +1,6 @@
+{% extends "admin/login.html" %}
+
+{% block content %}
+    {% include "oxauth/includes/sso_login.html" %}
+    {{ block.super }}
+{% endblock %}

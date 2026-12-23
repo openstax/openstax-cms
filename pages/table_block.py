@@ -2,14 +2,17 @@ import hashlib
 import json
 
 from django.core.cache import cache
+from django.core.exceptions import ValidationError
 from sentry_sdk import capture_exception
 from wagtail import blocks
+from wagtail.blocks.struct_block import StructBlockValidationError
 from wagtail.snippets.blocks import SnippetChooserBlock
 
+from books.constants import REMEDIATION_STATUSES
 from openstax.api_fields import APIRichTextBlock
 from pages.shared_blocks import CTALinkBlock, id_config_block
 from pages.table_sources import (
-    SOURCE_CELL_TYPE_CHOICES, field_choices,
+    SOURCE_CELL_TYPE_CHOICES, HIDDEN_BOOK_STATES, field_choices,
     BOOK_FIELDS, NEWS_FIELDS, RESOURCE_FIELDS, SUBJECT_FIELDS,
 )
 
@@ -40,6 +43,19 @@ BOOK_STATE_CHOICES = [
     ('deprecated', 'Deprecated'),
 ]
 
+BOOKS_REMEDIATION_CHOICES = [
+    ('', 'All'),
+    ('clear', 'Fully remediated (no outstanding items, and something has been tracked)'),
+    ('outstanding', 'Has at least one outstanding item'),
+]
+
+# Per-resource-row remediation filter: broad buckets plus one entry per exact status.
+RESOURCE_REMEDIATION_CHOICES = [
+    ('', 'All'),
+    ('outstanding', 'Outstanding only (In Progress / Deprecated / Removed)'),
+    ('tracked', 'Any tracked status'),
+] + list(REMEDIATION_STATUSES)
+
 
 class BooksSourceBlock(blocks.StructBlock):
     subject = SnippetChooserBlock('snippets.Subject', required=False,
@@ -53,6 +69,9 @@ class BooksSourceBlock(blocks.StructBlock):
     ], required=False, help_text='Row order. Default Title A–Z.')
     limit = blocks.IntegerBlock(required=False, min_value=1, max_value=500,
         help_text='Maximum number of rows. Default 100.')
+    remediation = blocks.ChoiceBlock(choices=BOOKS_REMEDIATION_CHOICES, required=False,
+        help_text='Filter by accessibility remediation status of the book and its resources. '
+                  'The Accessibility Hub\'s "fully remediated" list uses "Fully remediated".')
     columns = source_columns_block(field_choices(BOOK_FIELDS))
 
     class Meta:
@@ -92,15 +111,34 @@ def resource_category_choices():
     return [(c, c) for c in sorted(categories)]
 
 
+def _unusable_book_reason(book):
+    """Why a manually picked book would contribute no rows, or None if it will."""
+    if not book.live:
+        return 'unpublished'
+    state = book.specific.book_state
+    return state if state in HIDDEN_BOOK_STATES else None
+
+
 class BookResourcesSourceBlock(blocks.StructBlock):
+    subject = SnippetChooserBlock('snippets.Subject', required=False,
+        help_text='All books in this Higher Ed subject. Leave empty for all subjects.')
+    k12_subject = SnippetChooserBlock('snippets.K12Subject', required=False,
+        help_text='All books in this K12 subject area. Combine with the subject '
+                  'above to require both.')
     books = blocks.ListBlock(
         blocks.PageChooserBlock(page_type=['books.Book']),
-        min_num=1, label='Books',
-        help_text='The book(s) whose resources fill the table. A resource shared '
-                  'across several books is listed once, with all its book names.')
+        required=False, label='Specific books',
+        help_text='Pick individual books instead. When set, the subject filters '
+                  'above are ignored. Leave empty to use the subjects above — or, '
+                  'with no filters at all, every book. A resource shared across '
+                  'several books is listed once, with all its book names. Retired '
+                  'books are rejected — their resources are no longer served — and so '
+                  'are unlisted and unpublished ones, which are kept out of listings.')
     resource_type = blocks.ChoiceBlock(choices=[
         ('instructor', 'Instructor resources'),
         ('student', 'Student resources'),
+        ('video', 'Video resources'),
+        ('all', 'Instructor, student, and video'),
     ], default='instructor')
     audience = blocks.ChoiceBlock(choices=[
         ('all', 'All'),
@@ -109,7 +147,26 @@ class BookResourcesSourceBlock(blocks.StructBlock):
         help_text='K12 only limits rows to resources flagged "Display on K12".')
     resource_category = blocks.ChoiceBlock(choices=resource_category_choices, required=False,
         help_text='Only resources with this category. Leave blank for all categories.')
+    remediation = blocks.ChoiceBlock(choices=RESOURCE_REMEDIATION_CHOICES, required=False,
+        help_text='Filter rows by accessibility remediation status. "Outstanding only" is '
+                  'what the Accessibility Hub table uses.')
+    include_web_pdf = blocks.BooleanBlock(required=False, default=False,
+        label='Include Web PDF rows',
+        help_text='Adds one "Web PDF" row per book, carrying the book\'s own remediation '
+                  'status (not an ancillary resource). Also subject to the remediation filter above.')
     columns = source_columns_block(field_choices(RESOURCE_FIELDS))
+
+    def clean(self, value):
+        result = super().clean(value)
+        unusable = [f'{book.title} ({reason})'
+                    for book, reason in ((b, _unusable_book_reason(b)) for b in result['books'] if b)
+                    if reason]
+        if unusable:
+            raise StructBlockValidationError({'books': ValidationError(
+                f"These books produce no rows: {', '.join(unusable)}. A retired book no "
+                "longer serves its resources, and unlisted or unpublished books are kept "
+                "out of listings. Remove them, or pick a current edition instead.")})
+        return result
 
     class Meta:
         label = 'Book resources'

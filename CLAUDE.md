@@ -6,7 +6,7 @@ OpenStax CMS is a content management system built with **Wagtail CMS** on top of
 
 ## Technology Stack
 
-- **Framework**: Django 5.2
+- **Framework**: Django 6.0
 - **CMS**: Wagtail 7.4 (LTS)
 - **Database**: PostgreSQL (≥ 13) or SQLite
 - **Language**: Python ≥ 3.11 (project virtualenv runs 3.14)
@@ -104,6 +104,22 @@ When you modify model fields in `pages/models/` or other model files:
 - **Use makemigrations** - Don't write migrations manually
 - **One logical change per migration** - Keep migrations focused
 - **Include in PR** - Always commit migrations with model changes
+- **Renumber when two branches claim the same number** - Two open PRs that both
+  add a migration to the same app will generate the same number. Whichever merges
+  second must renumber its files and fix their `dependencies` before merge. That
+  renumbering breaks any local DB that already applied the pre-merge names:
+  `migrate` treats the renumbered file as unapplied and re-runs it, typically
+  failing with `ProgrammingError: column "<name>" ... already exists`. The schema
+  is correct; only `django_migrations` is stale. Fix it by renaming the recorded
+  rows to the merged names, then migrating:
+
+  ```sql
+  UPDATE django_migrations SET name = '<new_name>'
+   WHERE app = '<app>' AND name = '<old_name>';
+  ```
+
+  Compare `django_migrations` against the files on disk to find the stale rows;
+  ignore rows for apps that no longer exist (removed apps leave history behind).
 
 ## Wagtail Concepts
 
@@ -112,11 +128,25 @@ When you modify model fields in `pages/models/` or other model files:
 - **api_fields**: Define fields exposed via API
 - **StreamFields**: Flexible content blocks (see `custom_blocks.py`)
 
+**Autosave is off** (`WAGTAIL_AUTOSAVE_INTERVAL = 0`). Several InlinePanel child
+models use multi-table inheritance (e.g. `BookSubjects` → `SubjectBooks`), so their
+key field is `<parent>_ptr`, not `id`. Wagtail's autosave writes new row keys back
+to `<prefix>-id`, misses, and every autosave re-inserts the new rows on unpublished
+pages. Don't re-enable until Wagtail handles non-`id` keys (upstream issue 14568).
+
 ## API
 
 API endpoints documented at: https://github.com/openstax/openstax-cms/wiki/API-Endpoints
 
 Postman collection: https://www.postman.com/openstax/workspace/cms/overview
+
+**The API is public.** The default permission is `AllowAny`, so anyone can call every
+method a view supports and read every field it returns. List serializer fields by name
+(`fields = '__all__'` publishes new model fields on its own) and give a view only the
+methods its callers use. `PartnerSerializer` leaves out the Salesforce IDs, partner
+status, lead sharing and equity rating that `update_partners` syncs for the admin.
+Errata text is stored as typed and escaped by `ErrataSerializer` on the way out,
+because the site renders it as raw HTML.
 
 ## Headless Authoring & Draft-Save API
 
@@ -147,6 +177,145 @@ publishes** (a human reviews and publishes in the Wagtail admin).
 
 Wagtail 7.4 note: prefer **deferred validation** for draft saves (required-field
 checks happen at publish time) and `ImageRenditionField` for headless images.
+
+## AI Authoring Assists (`ai_assist/`)
+
+Wagtail AI integration (wagtail-ai + django-ai-core + any-llm) lives in
+`ai_assist/`; see `ai_assist/README.md` for the whole picture. Two things worth
+knowing before touching it:
+
+- **Two provider stacks.** Rich-text prompts run on the legacy `llm` library
+  (`WAGTAIL_AI["BACKENDS"]`); everything else — title/description, alt text,
+  content feedback, the OpenStax voice rewrite — runs on any-llm
+  (`WAGTAIL_AI["PROVIDERS"]`). New work should use the any-llm path.
+- **OpenStax voice rewrite** is ours, not wagtail-ai's: it round-trips
+  ContentState through Wagtail's `ContentstateConverter` server-side so the
+  field's own feature list survives the rewrite, and briefs the model with the
+  page it is editing.
+
+## Accessibility Remediation Status
+
+The Accessibility Hub (`/accessibility-hub`) publishes per-ancillary WCAG
+remediation status. It used to be a hand-maintained raw-HTML table of 653 rows;
+it is now driven by `TableBlock` data sources.
+
+- **Field:** `remediation_status` on `books.FacultyResources`,
+  `books.StudentResources` (per-book, because the same resource snippet can have
+  a different status on each book) and on `books.Book` (the book's own Web PDF).
+  Choices: `books.constants.REMEDIATION_STATUSES`; `REMEDIATION_OUTSTANDING`
+  names the subset the hub shows. Blank = untracked, stays off the hub.
+- **Table config:** the `book_resources` source gained `remediation`
+  (`outstanding` is what the hub uses), `include_web_pdf`, and
+  `resource_type='all'`; the `books` source gained `remediation='clear'` for the
+  "fully remediated" list at the top of the page.
+- **Backfill:** `manage.py backfill_remediation_status` parses the old HTML
+  table into the fields. Dry-run by default, `--commit` to write. Matches books
+  by the slug in each row's href (hub titles are hand-typed and contain typos).
+
+**Locked resources:** `RESOURCE_FIELDS['link']` fails closed via
+`_resource_link_cell` — a locked (or FK-null) resource emits a login prompt, never
+its file URL. The per-request `?x=y` redaction in `books/serializers.py` cannot
+work here: `get_api_representation` runs with no user and its output is cached and
+served to every visitor.
+
+The cell also carries a `resource_ref` marker (book slug/id, resource id, heading,
+resource type) that os-webview uses to swap in the real per-user resource box
+client-side. It matches the marker back to a `books/resources/` row by
+`resource_id` (the through-row pk) first, falling back to heading matching when
+`resource_id` is absent — either a synthetic row (e.g. Web PDF) or already-cached
+table JSON (up to 30 days old) from before `resource_id` existed. Renaming those
+keys breaks that override — and note os-webview camelCases every key of a page
+payload before a block sees it, so it reads them as
+`bookSlug`/`bookId`/`resourceId`/`resourceType`.
+
+**Adding config to a nested StreamField block requires a migration.** Wagtail
+bakes each StreamField's full block-tree deconstruction into migration state, so
+editing `TableBlock`'s sub-blocks drifts every StreamField that nests it
+(`news.PressIndex.faqs`, `pages.RootPage.body`, …). These are state-only, no
+schema change — but CI runs `makemigrations --check`, so generate them.
+
+## Home Page Workflow (Promote to Home)
+
+The `RootPage` (site root, serves `/`) never moves between environments — it was
+created after the wagtail-transfer preseed, so its ID differs per env and
+transfers would duplicate it (and drag the whole child tree along). Instead:
+
+1. Stage a homepage redesign as a **FlexPage** (previewable at `/<slug>`,
+   transferable between envs — first transfer creates the ID mapping).
+2. On the target env, use **"Promote to home page"** (button on FlexPages in
+   the page listing "..." menu and editor header) — it copies `layout`, `body`,
+   `school`, `promote_image`, `seo_title`, `search_description` onto that env's
+   RootPage as a **draft revision only**. A human reviews and publishes.
+
+Service: `pages/promote_home.py` (`promote_to_home(flex_page, user)`); view/hooks:
+`pages/views_promote.py`, `pages/wagtail_hooks.py`. Rollback = revision revert.
+Note: `RootPage.max_count = 1` is dead code (MTI — `RootPage.objects.count()`
+includes FlexPages), left in place deliberately.
+
+## Admin Login with OpenStax Accounts (`oxauth/`)
+
+Off unless `ACCOUNTS_SSO_LOGIN=True`. When on, the Wagtail login page shows a
+"Log in with your OpenStax account" button above the password form. The password
+form stays until everyone has switched; a later PR removes it.
+
+- **Identity** comes from decrypting the Accounts SSO cookie (`SSO_COOKIE_NAME`,
+  `SSO_SIGNATURE_PUBLIC_KEY`, `SSO_ENCRYPTION_PRIVATE_KEY`, all per environment)
+  with `openstax_accounts.functions.decrypt_cookie`. The cookie holds only
+  `name` and `uuid`.
+- **Roles** come from `GET {ACCOUNTS_URL}/api/user`, called server-side with only
+  the SSO cookie forwarded (the same pattern as Assignments). The roles on the
+  `ACCOUNTS_CMS_APP_NAME` application ("OpenStax CMS") are set by Accounts admins
+  under "Apps & access".
+- **Role mapping:** `admin` makes a superuser, `staff` sets `is_staff` (Django
+  admin: Errata, Partners), and any other role names a Wagtail group,
+  case-insensitive. Login and the middleware recheck (every
+  `ACCOUNTS_ROLE_RECHECK_SECONDS`) overwrite the user's groups and both flags,
+  and remove any direct `wagtailadmin.access_admin` permission (the 2022 login
+  granted it to admins), so only roles let someone in. A `staff`-only user lands
+  in the Django admin, whose login page also shows the Accounts button.
+- **Admin notices:** with the flag on, the Wagtail user create/edit pages and
+  the group pages say that roles and group membership come from Accounts and link
+  to the user's Accounts record (`oxauth/templates/wagtailusers/`,
+  `oxauth_tags`). Group permissions are still edited in the CMS; renaming a group
+  drops its members until the Accounts role is renamed to match.
+- **Linking users:** `OpenStaxUserProfile` (uuid), then exactly one active user
+  with a matching verified email, then a new user with an unusable password.
+  The API sends that flag as `is_verified` (Accounts' `ContactInfoRepresenter`
+  renames `verified`); reading `verified` matches no one and every first login
+  makes a new user. The uuid is unique; a concurrent first login that loses
+  the race returns the user the winner linked.
+  Never match by name: the 2022 version matched on display name, which merges
+  two people with the same name into one user.
+- **Manual links:** superusers can set "OpenStax Accounts UUID" on the Wagtail
+  user edit page to link someone before their first login (when their emails
+  differ) or to move a link off an accidental duplicate user. The form checks the
+  uuid against Accounts (`uuid:` search, which ignores the searchable flag that
+  limits `email:` searches to opted-in addresses). It needs a custom user
+  viewset, so `INSTALLED_APPS` lists `oxauth.wagtail_users.WagtailUsersConfig`
+  instead of `wagtail.users`. Unlinking ends that person's Accounts session at
+  the next recheck.
+- `AccountsSessionMiddleware` acts only on sessions logged in through
+  `oxauth.backends.AccountsBackend`. It logs the user out when the cookie goes
+  away or changes uuid, or when a recheck finds no access. If Accounts is down
+  it keeps the session.
+- The app keeps the name `oxauth` so its existing table and migrations
+  (0001-0002, deployed in 2022) carry over. Don't rename it.
+- `manage.py accounts_sso_report` (read-only) writes a CSV of active CMS users
+  with their Accounts match and the roles they still need. Run it before
+  turning the flag on in an environment.
+
+## Server-side PostHog Events
+
+`errata_submitted` and `thankyou_note_submitted` are captured in the API views
+(`ErrataView.perform_create`, `ThankYouNoteViewSet.post`), not in signals, so admin
+edits and imports send nothing. Both go through `shared/analytics.py`. It does
+nothing unless `POSTHOG_API_KEY` is set.
+
+The browser posts `posthog_distinct_id`, `posthog_session_id` and `page_path` as
+form fields. CloudFront strips cookies and headers on `/apps/cms/api/*`, so the body
+is the only way they arrive. They are untrusted: `browser_ids(request)` validates
+them and drops bad values. Identity is the account UUID, else the browser ID, else
+the SDK's personless ID. The frontend must not also send these two events.
 
 ## Additional Documentation
 

@@ -2,7 +2,7 @@ from wagtail.test.utils import WagtailPageTestCase
 from wagtail.models import Page, Site
 
 import snippets.models
-from pages.models import RootPage
+from pages.models import FlexPage, RootPage
 from books.models import (
     BookIndex,
     Book,
@@ -11,14 +11,22 @@ from books.models import (
     BookStudentResources,
     BookSubjects,
     K12BookSubjects,
+    VideoFacultyResources,
 )
+from pages.custom_blocks import BookBlock
 from shared.test_utilities import assertPathDoesNotRedirectToTrailingSlash
 from salesforce.tests import openstax_vcr as vcr
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
 from django.test import Client, TestCase
 from unittest.mock import patch
 from wagtail.documents.models import Document
+import csv
 import datetime
+import os
+import tempfile
+
+from books.management.commands.backfill_remediation_status import parse_table, resolve_book
 
 
 class BookTests(WagtailPageTestCase):
@@ -100,6 +108,44 @@ class BookTests(WagtailPageTestCase):
             # path '/'), so assert on the host portion of each link field.
             self.assertIn("https://openstax.org", found)
             self.assertIn("https://amazon.com", found)
+
+    def test_book_block_has_resources_flags_via_bulk_to_python(self):
+        # Regression: BookBlock.bulk_to_python (added to fix N+1 queries when
+        # resolving a Book Block/Book List) is the only path that populates
+        # prefetched_faculty_resources/prefetched_student_resources, which
+        # has_faculty_resources/has_student_resources read. Also covers that
+        # hidden resources don't count as "has resources" (prefetch_book_
+        # resources filters hidden=False).
+        book_index = BookIndex.objects.all()[0]
+        root_page = Page.objects.get(title="Root")
+
+        def make_book(slug):
+            book = Book(title=slug, slug=slug, description="Test Book",
+                        cover=self.test_doc, title_image=self.test_doc,
+                        publish_date=datetime.date.today(), locale=root_page.locale)
+            book_index.add_child(instance=book)
+            return book
+
+        visible_book = make_book("has-visible-resources")
+        BookFacultyResources.objects.create(book_faculty_resource=visible_book, hidden=False)
+        BookStudentResources.objects.create(book_student_resource=visible_book, hidden=False)
+
+        hidden_only_book = make_book("has-only-hidden-resources")
+        BookFacultyResources.objects.create(book_faculty_resource=hidden_only_book, hidden=True)
+        BookStudentResources.objects.create(book_student_resource=hidden_only_book, hidden=True)
+
+        no_resources_book = make_book("has-no-resources")
+
+        block = BookBlock()
+        books = block.bulk_to_python([visible_book.id, hidden_only_book.id, no_resources_book.id])
+        data = {book.slug: block.get_api_representation(book) for book in books}
+
+        self.assertTrue(data["has-visible-resources"]["has_faculty_resources"])
+        self.assertTrue(data["has-visible-resources"]["has_student_resources"])
+        self.assertFalse(data["has-only-hidden-resources"]["has_faculty_resources"])
+        self.assertFalse(data["has-only-hidden-resources"]["has_student_resources"])
+        self.assertFalse(data["has-no-resources"]["has_faculty_resources"])
+        self.assertFalse(data["has-no-resources"]["has_student_resources"])
 
     def test_can_create_ap_book(self):
         with vcr.use_cassette('fixtures/vcr_cassettes/books_prealgebra.yaml'):
@@ -280,6 +326,21 @@ class BookTests(WagtailPageTestCase):
         values2 = [c[0] for c in form2.fields['salesforce_name'].choices]
         self.assertIn('Legacy Drifted Name', values2)
 
+    def test_book_editor_has_autosave_disabled(self):
+        # Re-enabling duplicates subject/resource rows; see WAGTAIL_AUTOSAVE_INTERVAL in settings.
+        root_page = Page.objects.get(title="Root")
+        book = Book(title="Draft Book", slug="draft-book", description="Test Book",
+                    cover=self.test_doc, title_image=self.test_doc,
+                    publish_date=datetime.date.today(), locale=root_page.locale, live=False)
+        self.book_index.add_child(instance=book)
+        self.login()
+
+        response = self.client.get(f'/admin/pages/{book.id}/edit/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'subjectbooks_ptr')
+        self.assertNotContains(response, 'data-w-autosave-interval-value')
+
     def test_book_uuid_is_canonical_and_syncs_cnx_id(self):
         with vcr.use_cassette('fixtures/vcr_cassettes/books_univ_physics.yaml'):
             book_index = BookIndex.objects.all()[0]
@@ -441,8 +502,7 @@ class BookTests(WagtailPageTestCase):
 
         faculty_resource = snippets.models.FacultyResource(heading="Instructor Getting Started Guide",
                                                            description="<p data-block-key=\"6o2yl\">Download our helpful guide to all things OpenStax.<br/></p>",
-                                                           unlocked_resource=False,
-                                                           creator_fest_resource=False)
+                                                           unlocked_resource=False)
         faculty_resource.save()
 
         book_faculty_resource = BookFacultyResources.objects.create(link_external="https://openstax.org",
@@ -459,6 +519,46 @@ class BookTests(WagtailPageTestCase):
         # run test with flag
         response = self.client.get('/apps/cms/api/books/resources/?slug=university-physics&x=y')
         self.assertEqual(response.data['book_faculty_resources'][0]['link_external'], '')
+
+    def test_resources_api_survives_deleted_resource_snippet(self):
+        """Deleting a resource snippet SET_NULLs the FK; the API must not 500."""
+        with vcr.use_cassette('fixtures/vcr_cassettes/books_univ_physics.yaml'):
+            book_index = BookIndex.objects.all()[0]
+            root_page = Page.objects.get(title="Root")
+            book = Book(title="University Physics",
+                        slug="university-physics",
+                        cnx_id='031da8d3-b525-429c-80cf-6c8ed997733a',
+                        salesforce_book_id='a0ZU0000008pyvQMAQ',
+                        description="Test Book",
+                        cover=self.test_doc,
+                        title_image=self.test_doc,
+                        publish_date=datetime.date.today(),
+                        locale=root_page.locale
+                        )
+            book_index.add_child(instance=book)
+
+        faculty_resource = snippets.models.FacultyResource.objects.create(heading="Orphan me")
+        student_resource = snippets.models.StudentResource.objects.create(heading="Orphan me too")
+        BookFacultyResources.objects.create(link_external="https://openstax.org", link_text="Go!",
+                                            resource=faculty_resource, book_faculty_resource=book)
+        BookStudentResources.objects.create(link_external="https://openstax.org", link_text="Go!",
+                                            resource=student_resource, book_student_resource=book)
+        faculty_resource.delete()
+        student_resource.delete()
+
+        # the page API is where the resource_* properties are serialized
+        response = self.client.get('/apps/cms/api/v2/pages/{}/'.format(book.pk))
+        self.assertEqual(response.status_code, 200)
+        for key in ('book_faculty_resources', 'book_student_resources'):
+            resource = response.data[key][0]
+            self.assertIsNone(resource['resource_description'])
+            self.assertIsNone(resource['resource_heading'])
+            self.assertIsNone(resource['link_document_url'])
+
+        # ...and the resources endpoint reads the nested snippet directly
+        response = self.client.get('/apps/cms/api/books/resources/?slug=university-physics')
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(response.data['book_faculty_resources'][0]['resource'])
 
     def test_bad_faculty_resources_slug(self):
         response = self.client.get('/apps/cms/api/books/resources/?slug=university-physic')
@@ -504,14 +604,12 @@ class BookTests(WagtailPageTestCase):
 
         faculty_resource = snippets.models.FacultyResource(heading="Visible Resource",
                                                            description="Visible",
-                                                           unlocked_resource=False,
-                                                           creator_fest_resource=False)
+                                                           unlocked_resource=False)
         faculty_resource.save()
 
         hidden_faculty_resource = snippets.models.FacultyResource(heading="Hidden Resource",
                                                                    description="Hidden",
-                                                                   unlocked_resource=False,
-                                                                   creator_fest_resource=False)
+                                                                   unlocked_resource=False)
         hidden_faculty_resource.save()
 
         BookFacultyResources.objects.create(link_external="https://openstax.org",
@@ -524,6 +622,68 @@ class BookTests(WagtailPageTestCase):
         response = self.client.get('/apps/cms/api/books/resources/?slug=university-physics-hidden')
         self.assertEqual(len(response.data['book_faculty_resources']), 1)
         self.assertEqual(response.data['book_faculty_resources'][0]['link_text'], 'Visible')
+
+    def test_student_resources_available_from_resources_api(self):
+        """book_student_resources must be served with the same flat shape
+        (resource_heading/resource_description/resource_unlocked) os-webview
+        already reads from the Book page API, plus its own id, hidden filtered
+        out, and locked links redacted only when verified (?x=y)."""
+        with vcr.use_cassette('fixtures/vcr_cassettes/books_univ_physics.yaml'):
+            book_index = BookIndex.objects.all()[0]
+            root_page = Page.objects.get(title="Root")
+            book = Book(title="University Physics",
+                        slug="university-physics-student",
+                        cnx_id='031da8d3-b525-429c-80cf-6c8ed997733a',
+                        salesforce_book_id='a0ZU0000008pyvQMAQ',
+                        description="Test Book",
+                        cover=self.test_doc,
+                        title_image=self.test_doc,
+                        publish_date=datetime.date.today(),
+                        locale=root_page.locale
+                        )
+            book_index.add_child(instance=book)
+
+        locked_resource = snippets.models.StudentResource(heading="Study Guide",
+                                                           description="Solutions",
+                                                           unlocked_resource=False)
+        locked_resource.save()
+
+        hidden_resource = snippets.models.StudentResource(heading="Hidden Guide",
+                                                           description="Hidden",
+                                                           unlocked_resource=True)
+        hidden_resource.save()
+
+        row = BookStudentResources.objects.create(link_external="https://openstax.org/solutions",
+                                                   link_text="Get it", resource=locked_resource,
+                                                   book_student_resource=book)
+        BookStudentResources.objects.create(link_external="https://openstax.org/hidden",
+                                            link_text="Hidden", resource=hidden_resource,
+                                            book_student_resource=book, hidden=True)
+
+        # hidden rows filtered out, flat fields present, id present
+        response = self.client.get('/apps/cms/api/books/resources/?slug=university-physics-student')
+        student_resources = response.data['book_student_resources']
+        self.assertEqual(len(student_resources), 1)
+        resource = student_resources[0]
+        self.assertEqual(resource['id'], row.pk)
+        self.assertEqual(resource['resource_heading'], 'Study Guide')
+        self.assertEqual(resource['resource_description'], 'Solutions')
+        self.assertFalse(resource['resource_unlocked'])
+        # book back-reference cleared, matching the faculty resources shape
+        self.assertEqual(resource['book_student_resource'], {})
+        # unverified: locked resource's link stays intact
+        self.assertEqual(resource['link_external'], 'https://openstax.org/solutions')
+
+        # verified flag on a locked resource: link redacted
+        response = self.client.get('/apps/cms/api/books/resources/?slug=university-physics-student&x=y')
+        self.assertEqual(response.data['book_student_resources'][0]['link_external'], '')
+
+        # verified flag on an unlocked resource: link stays intact
+        locked_resource.unlocked_resource = True
+        locked_resource.save()
+        response = self.client.get('/apps/cms/api/books/resources/?slug=university-physics-student&x=y')
+        self.assertEqual(response.data['book_student_resources'][0]['link_external'],
+                         'https://openstax.org/solutions')
 
     def test_hidden_faculty_resources_filtered_from_pages_api(self):
         """HiddenFilterChildRelationField excludes hidden faculty resources from Wagtail Pages API."""
@@ -544,14 +704,12 @@ class BookTests(WagtailPageTestCase):
 
         faculty_resource = snippets.models.FacultyResource(heading="Visible Resource",
                                                            description="Visible",
-                                                           unlocked_resource=False,
-                                                           creator_fest_resource=False)
+                                                           unlocked_resource=False)
         faculty_resource.save()
 
         hidden_faculty_resource = snippets.models.FacultyResource(heading="Hidden Resource",
                                                                    description="Hidden",
-                                                                   unlocked_resource=False,
-                                                                   creator_fest_resource=False)
+                                                                   unlocked_resource=False)
         hidden_faculty_resource.save()
 
         BookFacultyResources.objects.create(link_external="https://openstax.org",
@@ -717,14 +875,12 @@ class BookTests(WagtailPageTestCase):
 
         faculty_resource = snippets.models.FacultyResource(heading="Resource 1",
                                                            description="First",
-                                                           unlocked_resource=False,
-                                                           creator_fest_resource=False)
+                                                           unlocked_resource=False)
         faculty_resource.save()
 
         faculty_resource_2 = snippets.models.FacultyResource(heading="Resource 2",
                                                               description="Second",
-                                                              unlocked_resource=False,
-                                                              creator_fest_resource=False)
+                                                              unlocked_resource=False)
         faculty_resource_2.save()
 
         BookFacultyResources.objects.create(link_external="https://openstax.org/1",
@@ -793,3 +949,204 @@ class BookPreviewTests(TestCase):
             mock_super.return_value = 'fallback'
             result = book.serve_preview(None, 'some-mode')
         self.assertEqual(result, 'fallback')
+
+
+FIXTURE_HTML = """
+<table class="os-rem"><tbody>
+<tr class="os-subj-row"><td colspan="3">Business</td></tr>
+<tr class="os-book-row"><td colspan="3"><a href="https://openstax.org/details/books/principles-financial-accounting">Principles of Accounting Volume 1: Financial Accounting</a></td></tr>
+<tr><td>Instructor</td><td>Blackboard Course Package</td><td><span class="os-st os-st-fixed">Fixed</span></td></tr>
+<tr><td>Book</td><td>Web PDF</td><td><span class="os-st os-st-fixed">Fixed</span></td></tr>
+</tbody></table>
+"""
+
+
+class RemediationBackfillTests(TestCase):
+    """books/management/commands/backfill_remediation_status.py"""
+
+    @classmethod
+    def setUpTestData(cls):
+        root_page = Page.objects.get(title="Root")
+        homepage = RootPage(title="Remediation Home", slug="remediation-home")
+        root_page.add_child(instance=homepage)
+        cls.homepage = Page.objects.get(id=homepage.id)
+
+        book_index = BookIndex(title="Remediation Book Index", page_description="Test",
+                               dev_standard_1_description="Test", dev_standard_2_description="Test",
+                               dev_standard_3_description="Test", dev_standard_4_description="Test")
+        cls.homepage.add_child(instance=book_index)
+        cls.book_index = Page.objects.get(id=book_index.id)
+
+    def _make_book(self, slug, title="Test Book"):
+        book = Book(title=title, slug=slug, description="Test", locale=self.book_index.locale,
+                   publish_date=datetime.date.today())
+        self.book_index.add_child(instance=book)
+        return Book.objects.get(id=book.id)
+
+    def _write_html(self, html):
+        f = tempfile.NamedTemporaryFile(mode='w', suffix='.html', delete=False)
+        f.write(html)
+        f.close()
+        self.addCleanup(os.unlink, f.name)
+        return f.name
+
+    def _report_path(self):
+        f = tempfile.NamedTemporaryFile(mode='w', suffix='.csv', delete=False)
+        f.close()
+        self.addCleanup(os.unlink, f.name)
+        return f.name
+
+    def test_parse_table_extracts_subject_book_and_resource_rows(self):
+        rows = parse_table(FIXTURE_HTML)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]['subject'], 'Business')
+        self.assertEqual(rows[0]['book_slug'], 'principles-financial-accounting')
+        self.assertEqual(rows[0]['resource_type'], 'Instructor')
+        self.assertEqual(rows[0]['ancillary'], 'Blackboard Course Package')
+        self.assertEqual(rows[0]['status_value'], 'fixed')
+        self.assertEqual(rows[1]['resource_type'], 'Book')
+        self.assertEqual(rows[1]['ancillary'], 'Web PDF')
+        self.assertEqual(rows[1]['status_value'], 'fixed')
+
+    def test_slug_matching_wins_over_typo_title(self):
+        book = self._make_book('principles-financial-accounting',
+                               title='Principles of Financial Accounting')
+        # href/slug are correct; the hand-typed title is not — slug must win.
+        resolved, via_title = resolve_book(
+            'https://openstax.org/details/books/principles-financial-accounting',
+            'principles-financial-accounting',
+            'Principels of Financial Accountingg')
+        self.assertEqual(resolved.id, book.id)
+        self.assertFalse(via_title)
+
+    def test_title_fallback_used_only_when_no_href(self):
+        book = self._make_book('no-href-book', title='No Href Book')
+        resolved, via_title = resolve_book(None, None, 'No Href Book')
+        self.assertEqual(resolved.id, book.id)
+        self.assertTrue(via_title)
+        # A row with a real (but unmatched) href/slug never falls back to title.
+        resolved2, via_title2 = resolve_book(
+            'https://openstax.org/details/books/wrong-slug', 'wrong-slug', 'No Href Book')
+        self.assertIsNone(resolved2)
+
+    def test_web_pdf_routes_to_book_field(self):
+        book = self._make_book('principles-financial-accounting')
+        call_command('backfill_remediation_status',
+                     html=self._write_html(FIXTURE_HTML), commit=True, report=self._report_path())
+        book.refresh_from_db()
+        self.assertEqual(book.remediation_status, 'fixed')
+
+    def test_normalized_ancillary_matches_apostrophe_and_case_differences(self):
+        book = self._make_book('normalize-book')
+        resource = snippets.models.FacultyResource(heading="Instructor's Manual")
+        resource.save()
+        BookFacultyResources.objects.create(book_faculty_resource=book, resource=resource)
+
+        html = """
+        <table class="os-rem"><tbody>
+        <tr class="os-book-row"><td colspan="3"><a href="https://openstax.org/details/books/normalize-book">Normalize Book</a></td></tr>
+        <tr><td>Instructor</td><td>instructors manual</td><td><span class="os-st os-st-fixed">Fixed</span></td></tr>
+        </tbody></table>
+        """
+        call_command('backfill_remediation_status',
+                     html=self._write_html(html), commit=True, report=self._report_path())
+
+        faculty_row = BookFacultyResources.objects.get(book_faculty_resource=book)
+        self.assertEqual(faculty_row.remediation_status, 'fixed')
+
+    def test_videos_resource_type_routes_to_video_model_leaving_others_alone(self):
+        book = self._make_book('videos-book')
+        faculty_snippet = snippets.models.FacultyResource(heading="Instructor Guide")
+        faculty_snippet.save()
+        faculty_row = BookFacultyResources.objects.create(
+            book_faculty_resource=book, resource=faculty_snippet)
+        video_row = VideoFacultyResources.objects.create(
+            book_video_faculty_resource=book, resource_heading="Interface")
+
+        html = """
+        <table class="os-rem"><tbody>
+        <tr class="os-book-row"><td colspan="3"><a href="https://openstax.org/details/books/videos-book">Videos Book</a></td></tr>
+        <tr><td>Videos</td><td>Interface</td><td><span class="os-st os-st-fixed">Fixed</span></td></tr>
+        </tbody></table>
+        """
+        call_command('backfill_remediation_status',
+                     html=self._write_html(html), commit=True, report=self._report_path())
+
+        video_row.refresh_from_db()
+        faculty_row.refresh_from_db()
+        self.assertEqual(video_row.remediation_status, 'fixed')
+        self.assertEqual(faculty_row.remediation_status, '')  # untouched
+
+    def test_ambiguous_and_no_match_rows_are_reported_not_written(self):
+        book = self._make_book('ambiguous-book')
+        r1 = snippets.models.FacultyResource(heading="Study Guide")
+        r1.save()
+        r2 = snippets.models.FacultyResource(heading="Study  Guide")  # normalizes the same as r1
+        r2.save()
+        fr1 = BookFacultyResources.objects.create(book_faculty_resource=book, resource=r1)
+        fr2 = BookFacultyResources.objects.create(book_faculty_resource=book, resource=r2)
+
+        html = """
+        <table class="os-rem"><tbody>
+        <tr class="os-book-row"><td colspan="3"><a href="https://openstax.org/details/books/ambiguous-book">Ambiguous Book</a></td></tr>
+        <tr><td>Instructor</td><td>Study Guide</td><td><span class="os-st os-st-fixed">Fixed</span></td></tr>
+        <tr><td>Instructor</td><td>Nonexistent Ancillary</td><td><span class="os-st os-st-fixed">Fixed</span></td></tr>
+        </tbody></table>
+        """
+        report_path = self._report_path()
+        call_command('backfill_remediation_status', html=self._write_html(html), commit=True, report=report_path)
+
+        fr1.refresh_from_db()
+        fr2.refresh_from_db()
+        self.assertEqual(fr1.remediation_status, '')
+        self.assertEqual(fr2.remediation_status, '')
+
+        with open(report_path) as f:
+            reasons = [row['reason'] for row in csv.DictReader(f)]
+        self.assertIn('ambiguous', reasons)
+        self.assertIn('no_resource', reasons)
+
+    def test_dry_run_writes_nothing(self):
+        book = self._make_book('dry-run-book')
+        html = """
+        <table class="os-rem"><tbody>
+        <tr class="os-book-row"><td colspan="3"><a href="https://openstax.org/details/books/dry-run-book">Dry Run Book</a></td></tr>
+        <tr><td>Book</td><td>Web PDF</td><td><span class="os-st os-st-fixed">Fixed</span></td></tr>
+        </tbody></table>
+        """
+        call_command('backfill_remediation_status', html=self._write_html(html), report=self._report_path())
+        book.refresh_from_db()
+        self.assertEqual(book.remediation_status, '')
+
+    def test_existing_differing_value_needs_overwrite_flag(self):
+        book = self._make_book('overwrite-book')
+        book.remediation_status = 'in_progress'
+        book.save()
+        html = """
+        <table class="os-rem"><tbody>
+        <tr class="os-book-row"><td colspan="3"><a href="https://openstax.org/details/books/overwrite-book">Overwrite Book</a></td></tr>
+        <tr><td>Book</td><td>Web PDF</td><td><span class="os-st os-st-fixed">Fixed</span></td></tr>
+        </tbody></table>
+        """
+        html_path = self._write_html(html)
+
+        call_command('backfill_remediation_status', html=html_path, commit=True, report=self._report_path())
+        book.refresh_from_db()
+        self.assertEqual(book.remediation_status, 'in_progress')  # unchanged without --overwrite
+
+        call_command('backfill_remediation_status', html=html_path, commit=True, overwrite=True,
+                     report=self._report_path())
+        book.refresh_from_db()
+        self.assertEqual(book.remediation_status, 'fixed')
+
+    def test_page_lookup_by_slug_finds_os_rem_table(self):
+        book = self._make_book('principles-financial-accounting')
+        flex = FlexPage(title="Accessibility Hub", slug="accessibility-hub",
+                        layout=[{"type": "default", "value": {}}],
+                        body=[{"type": "html", "value": FIXTURE_HTML}])
+        self.homepage.add_child(instance=flex)
+
+        call_command('backfill_remediation_status', commit=True, report=self._report_path())
+
+        book.refresh_from_db()
+        self.assertEqual(book.remediation_status, 'fixed')

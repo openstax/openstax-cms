@@ -28,7 +28,8 @@ from openstax.api_fields import APIRichTextBlock, ExpandedRichTextField
 from openstax.functions import build_document_url, build_image_url
 from openstax.preview import FrontendPreviewMixin
 from books.constants import BOOK_STATES, BOOK_COVER_TEXT_COLOR, COVER_COLORS, CC_NC_SA_LICENSE_NAME, CC_BY_LICENSE_NAME, \
-    CC_BY_LICENSE_URL, CC_NC_SA_LICENSE_URL, CC_NC_SA_LICENSE_VERSION, CC_BY_LICENSE_VERSION, K12_CATEGORIES
+    CC_BY_LICENSE_URL, CC_NC_SA_LICENSE_URL, CC_NC_SA_LICENSE_VERSION, CC_BY_LICENSE_VERSION, K12_CATEGORIES, \
+    REMEDIATION_STATUSES
 import snippets.models as snippets
 
 
@@ -53,26 +54,32 @@ def cleanhtml(raw_html):
 
 
 def prefetch_book_resources(queryset):
-    """Prefetch related faculty and student resources for a queryset of books."""
+    """Prefetch related faculty and student resources for a queryset of books.
+
+    Filtered to hidden=False to match HiddenFilterChildRelationField, which
+    excludes hidden resources from the API's own resource list — a book with
+    only hidden resources should read as having none.
+    """
     return queryset.prefetch_related(
-        models.Prefetch('bookfacultyresources_set', queryset=BookFacultyResources.objects.all(), to_attr='prefetched_faculty_resources'),
-        models.Prefetch('bookstudentresources_set', queryset=BookStudentResources.objects.all(), to_attr='prefetched_student_resources')
+        models.Prefetch('book_faculty_resources', queryset=BookFacultyResources.objects.filter(hidden=False), to_attr='prefetched_faculty_resources'),
+        models.Prefetch('book_student_resources', queryset=BookStudentResources.objects.filter(hidden=False), to_attr='prefetched_student_resources')
     )
 
 def get_book_data(book):
     has_faculty_resources = hasattr(book, 'prefetched_faculty_resources') and bool(book.prefetched_faculty_resources)
     has_student_resources = hasattr(book, 'prefetched_student_resources') and bool(book.prefetched_student_resources)
     try:
+        subjects = book.subjects()
         return {
             'id': book.id,
             'slug': f'books/{book.slug}',
             'book_state': book.book_state,
             'title': book.title,
-            'subjects': book.subjects(),
+            'subjects': subjects,
             'subject_categories': book.subject_categories,
             'k12subject': book.k12subjects(),
             'is_ap': book.is_ap,
-            'is_hs': 'High School' in book.subjects(),
+            'is_hs': 'High School' in subjects,
             'cover_url': book.cover_url,
             'cover_color': book.cover_color,
             'pdf_url': book.pdf_url,
@@ -105,6 +112,10 @@ class VideoFacultyResource(models.Model):
     video_title = models.CharField(max_length=255, blank=True, null=True)
     video_url = models.URLField(blank=True, null=True)
     video_file = models.FileField(upload_to='resource_videos', blank=True, null=True)
+    remediation_status = models.CharField(
+        max_length=20, choices=REMEDIATION_STATUSES, blank=True, default='',
+        help_text="Accessibility remediation status for this book's copy of the resource, "
+                  "published on the Accessibility Hub. Leave blank to keep it off the hub.")
 
     api_fields = [
         APIField('resource_heading'),
@@ -112,6 +123,7 @@ class VideoFacultyResource(models.Model):
         APIField('video_title'),
         APIField('video_url'),
         APIField('video_file'),
+        APIField('remediation_status'),
     ]
 
     panels = [
@@ -120,6 +132,7 @@ class VideoFacultyResource(models.Model):
         FieldPanel('video_title'),
         FieldPanel('video_url'),
         FieldPanel('video_file'),
+        FieldPanel('remediation_status'),
     ]
 
 
@@ -127,7 +140,6 @@ class OrientationFacultyResource(models.Model):
     resource_heading = models.CharField(max_length=255, null=True)
     resource_description = RichTextField(blank=True, null=True)
     resource_unlocked = models.BooleanField(default=False)
-    creator_fest_resource = models.BooleanField(default=False)
 
     link_external = models.URLField("External link", blank=True,
                                     help_text="Provide an external URL starting with https:// (or fill out either one of the following two).")
@@ -149,12 +161,12 @@ class OrientationFacultyResource(models.Model):
     )
 
     def get_link_document(self):
-        return build_document_url(self.link_document.url)
+        return self.link_document and build_document_url(self.link_document.url)
 
     link_document_url = property(get_link_document)
 
     def get_document_title(self):
-        return self.link_document.title
+        return self.link_document and self.link_document.title
 
     link_document_title = property(get_document_title)
 
@@ -167,7 +179,6 @@ class OrientationFacultyResource(models.Model):
         APIField('resource_heading'),
         APIField('resource_description', serializer=ExpandedRichTextField()),
         APIField('resource_unlocked'),
-        APIField('creator_fest_resource'),
         APIField('link_external'),
         APIField('link_page'),
         APIField('link_document_url'),
@@ -182,7 +193,6 @@ class OrientationFacultyResource(models.Model):
         FieldPanel('resource_heading'),
         FieldPanel('resource_description'),
         FieldPanel('resource_unlocked'),
-        FieldPanel('creator_fest_resource'),
         FieldPanel('link_external'),
         PageChooserPanel('link_page'),
         FieldPanel('link_document'),
@@ -202,30 +212,27 @@ class FacultyResources(models.Model):
         on_delete=models.SET_NULL
     )
 
+    # The resource snippet is SET_NULL, so a deleted snippet leaves rows with
+    # resource=None — every derived property has to survive that.
     def get_resource_heading(self):
-        return self.resource.heading
+        return self.resource and self.resource.heading
 
     resource_heading = property(get_resource_heading)
 
     def get_resource_description(self):
-        return self.resource.description
+        return self.resource and self.resource.description
 
     resource_description = property(get_resource_description)
 
     def get_resource_unlocked(self):
-        return self.resource.unlocked_resource
+        return self.resource and self.resource.unlocked_resource
 
     resource_unlocked = property(get_resource_unlocked)
 
     def get_resource_icon(self):
-        return self.resource.resource_icon
+        return self.resource and self.resource.resource_icon
 
     resource_icon = property(get_resource_icon)
-
-    def get_resource_creator_fest_resource(self):
-        return self.resource.creator_fest_resource
-
-    creator_fest_resource = property(get_resource_creator_fest_resource)
 
     link_external = models.URLField("External link", default='', blank=True,
                                     help_text="Provide an external URL starting with https:// (or fill out either one of the following two).")
@@ -247,12 +254,12 @@ class FacultyResources(models.Model):
     )
 
     def get_link_document(self):
-        return build_document_url(self.link_document.url)
+        return self.link_document and build_document_url(self.link_document.url)
 
     link_document_url = property(get_link_document)
 
     def get_document_title(self):
-        return self.link_document.title
+        return self.link_document and self.link_document.title
 
     link_document_title = property(get_document_title)
 
@@ -266,9 +273,13 @@ class FacultyResources(models.Model):
     display_on_k12 = models.BooleanField(default=False, help_text="Display resource on K12 subject pages")
     print_link = models.URLField(blank=True, null=True, help_text="Link for Buy Print link on resource")
     hidden = models.BooleanField(default=False, help_text="Hide this resource from the live book page")
+    remediation_status = models.CharField(
+        max_length=20, choices=REMEDIATION_STATUSES, blank=True, default='',
+        help_text="Accessibility remediation status for this book's copy of the resource, "
+                  "published on the Accessibility Hub. Leave blank to keep it off the hub.")
 
     def get_resource_category(self):
-        return self.resource.resource_category
+        return self.resource and self.resource.resource_category
 
     resource_category = property(get_resource_category)
 
@@ -277,7 +288,6 @@ class FacultyResources(models.Model):
         APIField('resource_description', serializer=ExpandedRichTextField()),
         APIField('resource_unlocked'),
         APIField('resource_icon'),
-        APIField('creator_fest_resource'),
         APIField('link_external'),
         APIField('link_page'),
         APIField('link_document_url'),
@@ -285,6 +295,7 @@ class FacultyResources(models.Model):
         APIField('link_text'),
         APIField('coming_soon_text'),
         APIField('video_reference_number'),
+        APIField('remediation_status'),
         APIField('updated'),
         APIField('featured'),
         APIField('k12'),
@@ -307,7 +318,8 @@ class FacultyResources(models.Model):
         FieldPanel('k12'),
         FieldPanel('display_on_k12'),
         FieldPanel('print_link'),
-        FieldPanel('hidden')
+        FieldPanel('hidden'),
+        FieldPanel('remediation_status')
     ]
 
 
@@ -320,23 +332,24 @@ class StudentResources(models.Model):
         on_delete=models.SET_NULL
     )
 
+    # See FacultyResources: resource is SET_NULL and can be None.
     def get_resource_heading(self):
-        return self.resource.heading
+        return self.resource and self.resource.heading
 
     resource_heading = property(get_resource_heading)
 
     def get_resource_description(self):
-        return self.resource.description
+        return self.resource and self.resource.description
 
     resource_description = property(get_resource_description)
 
     def get_resource_unlocked(self):
-        return self.resource.unlocked_resource
+        return self.resource and self.resource.unlocked_resource
 
     resource_unlocked = property(get_resource_unlocked)
 
     def get_resource_icon(self):
-        return self.resource.resource_icon
+        return self.resource and self.resource.resource_icon
 
     resource_icon = property(get_resource_icon)
 
@@ -360,12 +373,12 @@ class StudentResources(models.Model):
     )
 
     def get_link_document(self):
-        return build_document_url(self.link_document.url)
+        return self.link_document and build_document_url(self.link_document.url)
 
     link_document_url = property(get_link_document)
 
     def get_document_title(self):
-        return self.link_document.title
+        return self.link_document and self.link_document.title
 
     link_document_title = property(get_document_title)
 
@@ -376,9 +389,13 @@ class StudentResources(models.Model):
     print_link = models.URLField(blank=True, null=True, help_text="Link for Buy Print link on resource")
     display_on_k12 = models.BooleanField(default=False, help_text="Display resource on K12 subject pages")
     hidden = models.BooleanField(default=False, help_text="Hide this resource from the live book page")
+    remediation_status = models.CharField(
+        max_length=20, choices=REMEDIATION_STATUSES, blank=True, default='',
+        help_text="Accessibility remediation status for this book's copy of the resource, "
+                  "published on the Accessibility Hub. Leave blank to keep it off the hub.")
 
     def get_resource_category(self):
-        return self.resource.resource_category
+        return self.resource and self.resource.resource_category
 
     resource_category = property(get_resource_category)
 
@@ -394,6 +411,7 @@ class StudentResources(models.Model):
         APIField('link_text'),
         APIField('coming_soon_text'),
         APIField('updated'),
+        APIField('remediation_status'),
         APIField('print_link'),
         APIField('display_on_k12'),
         APIField('resource_category'),
@@ -410,7 +428,8 @@ class StudentResources(models.Model):
         FieldPanel('updated'),
         FieldPanel('print_link'),
         FieldPanel('display_on_k12'),
-        FieldPanel('hidden')
+        FieldPanel('hidden'),
+        FieldPanel('remediation_status')
     ]
 
 
@@ -690,15 +709,21 @@ class Book(FrontendPreviewMixin, Page):
 
     polish_site_link = models.URLField(blank=True, null=True,
                                        help_text="Stores target URL to the Polish site so that REX Polish page headers lead back to each individual book on the Polish site")
-    salesforce_abbreviation = models.CharField(max_length=255, blank=True, null=True, verbose_name='Subject Book Name',
-                                               help_text='This should match the Books Name from Salesforce.')
-    salesforce_name = models.CharField(max_length=255, blank=True, null=True,
-                                       verbose_name='Name displayed on website forms',
-                                       help_text='This is the name shown on interest/adoption forms and used in Partner filtering. The website only shows unique values from here, so it is possible to combine books for forms')
+    salesforce_abbreviation = models.CharField(max_length=255, blank=True, null=True,
+                                               verbose_name='Name displayed on website forms',
+                                               help_text='This is the name shown on interest/adoption forms and used in Partner filtering. The website only shows unique values from here, so it is possible to combine books for forms')
+    salesforce_name = models.CharField(max_length=255, blank=True, null=True, verbose_name='Subject Book Name',
+                                       help_text='This should match the Books Name from Salesforce.')
     salesforce_book_id = models.CharField(max_length=255, blank=True, null=True,
                                           help_text='No tracking and not included on adoption and interest forms if left blank)')
     updated = models.DateTimeField(blank=True, null=True, help_text='Late date web content was updated')
     is_ap = models.BooleanField(default=False, help_text='Whether this book is an AP (Advanced Placement) book.')
+    # The book's own PDF, not an ancillary — the hub lists it as a "Web PDF" row
+    # alongside each book's resources.
+    remediation_status = models.CharField(
+        max_length=20, choices=REMEDIATION_STATUSES, blank=True, default='',
+        help_text="Accessibility remediation status of this book's Web PDF, published on "
+                  "the Accessibility Hub. Leave blank to keep it off the hub.")
     description = RichTextField(
         blank=True, help_text="Description shown on Book Detail page.")
 
@@ -939,6 +964,7 @@ class Book(FrontendPreviewMixin, Page):
         InlinePanel('book_categories', label='Subject Categories'),
         InlinePanel('k12book_subjects', label='K12 Subjects'),
         FieldPanel('is_ap'),
+        FieldPanel('remediation_status'),
         FieldPanel('description', classname="full"),
         FieldPanel('content_warning'),
         FieldPanel('require_login_message'),
@@ -1032,6 +1058,7 @@ class Book(FrontendPreviewMixin, Page):
         APIField('book_categories'),
         APIField('k12book_subjects'),
         APIField('is_ap'),
+        APIField('remediation_status'),
         APIField('description', serializer=ExpandedRichTextField()),
         APIField('content_warning_text'),
         APIField('require_login_message_text'),
@@ -1133,6 +1160,11 @@ class Book(FrontendPreviewMixin, Page):
 
     @property
     def errata_content(self):
+        # BookBlock.bulk_to_python prefetches this per (book_state, locale)
+        # combo instead of per book, since it's not a real FK and a block's
+        # books usually share just a handful of combos.
+        if hasattr(self, '_prefetched_errata_content'):
+            return self._prefetched_errata_content.content
         if self.locale == 'es':
             return snippets.ErrataContent.objects.filter(locale=self.locale).first().content
         return snippets.ErrataContent.objects.filter(book_state=self.book_state, locale=self.locale).first().content
