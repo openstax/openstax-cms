@@ -1,6 +1,5 @@
 from django.core.management.base import BaseCommand
 
-from global_settings.functions import invalidate_cloudfront_caches
 from salesforce.models import School
 from salesforce.salesforce import Salesforce
 
@@ -83,7 +82,6 @@ class Command(BaseCommand):
                 salesforce_id__in=seen_salesforce_ids
             ).delete()[0]
 
-            invalidate_cloudfront_caches('salesforce/schools')
             response = self.style.SUCCESS(
                 "Successfully updated {} schools, created {} schools, deleted {} schools.".format(
                     updated_schools, created_schools, deleted_schools))

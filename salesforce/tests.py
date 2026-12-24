@@ -207,9 +207,8 @@ class UpdateSchoolsCommandTest(TestCase):
         school.update(overrides)
         return school
 
-    @patch('salesforce.management.commands.update_schools.invalidate_cloudfront_caches')
     @patch('salesforce.management.commands.update_schools.Salesforce')
-    def test_update_schools_updates_first_duplicate_salesforce_id(self, salesforce, _invalidate):
+    def test_update_schools_updates_first_duplicate_salesforce_id(self, salesforce):
         first_school = School.objects.create(salesforce_id='001duplicate', name='First duplicate')
         second_school = School.objects.create(salesforce_id='001duplicate', name='Second duplicate')
 
