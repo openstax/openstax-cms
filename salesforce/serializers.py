@@ -289,7 +289,8 @@ class ResourceDownloadSerializer(serializers.ModelSerializer):
     class Meta:
         model = ResourceDownload
         fields = ('id', 'book', 'book_format', 'account_uuid', 'contact_id', 'last_access', 'resource_name', 'source', 'role', 'created')
-        read_only_fields = ('id', 'created', 'last_access')
+        # The view sets account_uuid from the SSO cookie.
+        read_only_fields = ('id', 'created', 'last_access', 'account_uuid')
         # create() can return a row recorded earlier, with values this caller
         # did not send.
         extra_kwargs = {

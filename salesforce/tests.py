@@ -698,8 +698,13 @@ class UpdateOpportunitiesCommandTest(TestCase):
 
 
 class ResourceDownloadTest(TestCase):
+    ACCOUNT_UUID = "310bb96b-0df8-4d10-a759-c7d366c1f524"
+
     def setUp(self):
         self.client = Client()
+        signed_in = patch('salesforce.views.get_logged_in_user_uuid', return_value=self.ACCOUNT_UUID)
+        self.signed_in_uuid = signed_in.start()
+        self.addCleanup(signed_in.stop)
 
     @classmethod
     def setUpTestData(cls):
@@ -755,11 +760,19 @@ class ResourceDownloadTest(TestCase):
         return book
 
     def post_download(self, **overrides):
-        data = {
-            "account_uuid": "310bb96b-0df8-4d10-a759-c7d366c1f524",
-            }
-        data.update(overrides)
-        return self.client.post('/apps/cms/api/salesforce/download-tracking/', data, format='json')
+        return self.client.post('/apps/cms/api/salesforce/download-tracking/', overrides, format='json')
+
+    def test_the_account_comes_from_the_cookie_not_the_body(self):
+        book = self.make_book()
+        self.post_download(book=book.pk, account_uuid="11111111-1111-1111-1111-111111111111")
+        self.assertEqual(self.ACCOUNT_UUID, str(ResourceDownload.objects.get().account_uuid))
+
+    def test_a_signed_out_download_is_rejected(self):
+        self.signed_in_uuid.return_value = None
+        book = self.make_book()
+        response = self.post_download(book=book.pk, account_uuid=self.ACCOUNT_UUID)
+        self.assertEqual(400, response.status_code)
+        self.assertFalse(ResourceDownload.objects.exists())
 
     def test_each_resource_of_a_book_is_recorded_separately(self):
         book = self.make_book()
