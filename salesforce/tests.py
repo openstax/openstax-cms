@@ -97,6 +97,15 @@ class PartnerTest(APITestCase, TestCase):
         for data in (*listed, detail):
             self.assertEqual(set(), internal_fields & set(data))
 
+    def test_partners_api_has_no_review_fields(self):
+        partner = Partner.objects.first()
+
+        listed = self.client.get('/apps/cms/api/salesforce/partners/', format='json').data
+        detail = self.client.get('/apps/cms/api/salesforce/partners/{}/'.format(partner.pk), format='json').data
+
+        for data in (*listed, detail):
+            self.assertEqual(set(), {'reviews', 'average_rating', 'rating_count'} & set(data))
+
     def test_partners_api_leaves_out_partners_without_a_level(self):
         partner = Partner.objects.first()
 
