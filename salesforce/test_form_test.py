@@ -79,6 +79,14 @@ class ReceiverTests(TestCase):
         self.assertEqual(FormTestSubmission.objects.count(), form_test.MAX_SUBMISSIONS)
         self.assertFalse(FormTestSubmission.objects.filter(pk=first.pk).exists())
 
+    def test_a_deleted_submission_does_not_push_out_an_older_one(self):
+        submissions = FormTestSubmission.objects.bulk_create(
+            FormTestSubmission(form='renewal', fields={}) for _ in range(form_test.MAX_SUBMISSIONS)
+        )
+        submissions[200].delete()
+        self.client.post(RENEWAL, {})
+        self.assertEqual(FormTestSubmission.objects.count(), form_test.MAX_SUBMISSIONS)
+
     def test_records_a_form_that_submits_with_get(self):
         response = self.client.get(RENEWAL.replace('renewal', 'gated-content'), {'email': 'a@example.com'})
 

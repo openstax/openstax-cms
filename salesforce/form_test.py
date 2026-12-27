@@ -74,8 +74,9 @@ def receive(request, form):
 
     data = request.POST if request.method == 'POST' else request.GET
     fields = _sent_fields(data)
-    submission = FormTestSubmission.objects.create(form=form, fields=fields)
-    FormTestSubmission.objects.filter(id__lte=submission.id - MAX_SUBMISSIONS).delete()
+    FormTestSubmission.objects.create(form=form, fields=fields)
+    oldest = FormTestSubmission.objects.order_by('-id').values('id')[MAX_SUBMISSIONS:]
+    FormTestSubmission.objects.filter(id__in=oldest).delete()
 
     return_to = data.get('success_location', '')
     if _is_our_site(return_to):
