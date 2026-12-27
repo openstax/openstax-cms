@@ -8,7 +8,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from rest_framework.decorators import parser_classes
 from rest_framework.parsers import JSONParser
-from salesforce.form_test import use_test_urls
+from salesforce import form_test
 from salesforce.models import Adopter, School, MapBoxDataset
 from errata.models import ERRATA_RESOURCES
 from global_settings.models import EmergencyMessaging, Footer, GiveToday
@@ -199,6 +199,7 @@ def give_today(request):
 
 
 def webview_settings(request):
-    data = use_test_urls(dict(WebviewSettings.objects.values_list('name', 'value')))
+    data = dict(WebviewSettings.objects.values_list('name', 'value'))
+    data.update(form_test.receiver_urls(form_test.WEBVIEW_SETTINGS))
     return JsonResponse({"settings": [{'name': name, 'value': value} for name, value in data.items()]})
 

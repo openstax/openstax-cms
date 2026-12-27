@@ -322,15 +322,17 @@ the SDK's personless ID. The frontend must not also send these two events.
 ## Form test receiver
 
 The website learns where to post its renewal, adoption, interest, partner info and gated
-content forms from `salesforce/forms/` and `webview-settings/`. Every environment's database
-holds the same live Pardot addresses. Where `FORM_TEST_RECEIVER` is on (`local` and `dev`),
-both endpoints publish `salesforce/form-test/<form>/` instead, whatever is saved
-(`salesforce/form_test.py`). It records the post, sends nothing on, and redirects to
-`success_location` like Pardot. Read submissions in the Django admin under "Form test
-submissions"; the newest 500 are kept.
+content forms from `salesforce/forms/` and `webview-settings/`, and every environment's
+database holds the same live Pardot addresses. The contact form posts to a live Zapier address
+in osweb's code unless `webview-settings/` has a `contactEndpoint`, which only the receiver adds.
 
-- A new form that posts to Pardot needs an entry in `form_test.FORMS`, or dev will send it live.
-- Staging still posts to live Pardot, so use clearly labeled test data there.
+Where `FORM_TEST_RECEIVER` is on (`local` and `dev`), both endpoints publish
+`salesforce/form-test/<form>/` instead, whatever is saved (`salesforce/form_test.py`). It
+records the post, sends nothing on, and redirects to `success_location` like Pardot. Read
+submissions in the Django admin under "Form test submissions"; the newest 500 are kept.
+
+- A new form needs an entry in `WEBVIEW_SETTINGS` or `SALESFORCE_FORMS` there, or dev will send it live.
+- Staging still posts to live Pardot and Zapier, so use clearly labeled test data there.
 - The receiver can't catch a field that Pardot or Salesforce would reject.
 
 ## Additional Documentation

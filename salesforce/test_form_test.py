@@ -36,7 +36,7 @@ class FormAddressTests(TestCase):
     @override_settings(FORM_TEST_RECEIVER=True, HOST_LINK='')
     def test_each_published_address_accepts_a_post(self):
         forms, saved = self._addresses()
-        for key, form in form_test.FORMS.items():
+        for key, form in {**form_test.WEBVIEW_SETTINGS, **form_test.SALESFORCE_FORMS}.items():
             url = {**forms, **saved}[key]
             self.assertEqual(self.client.post(url, {'email': 'a@example.com'}).status_code, 200)
             self.assertEqual(FormTestSubmission.objects.first().form, form)
@@ -46,6 +46,7 @@ class FormAddressTests(TestCase):
         forms, saved = self._addresses()
         self.assertEqual(forms['adoption_form_posting_url'], LIVE)
         self.assertEqual(saved['renewalEndpoint'], LIVE)
+        self.assertNotIn('contactEndpoint', saved)
 
 
 @override_settings(FORM_TEST_RECEIVER=True)
@@ -83,6 +84,10 @@ class ReceiverTests(TestCase):
 
         self.assertIn('no-store', response['Cache-Control'])
         self.assertEqual(FormTestSubmission.objects.get().fields, {'email': 'a@example.com'})
+
+    def test_records_a_multipart_form(self):
+        self.client.post(RENEWAL.replace('renewal', 'contact'), {'subject': 'General'})
+        self.assertEqual(FormTestSubmission.objects.get().fields, {'subject': 'General'})
 
     def test_refuses_unknown_forms(self):
         self.assertEqual(self.client.post(RENEWAL.replace('renewal', 'other')).status_code, 404)
