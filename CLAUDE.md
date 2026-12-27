@@ -319,6 +319,20 @@ is the only way they arrive. They are untrusted: `browser_ids(request)` validate
 them and drops bad values. Identity is the account UUID, else the browser ID, else
 the SDK's personless ID. The frontend must not also send these two events.
 
+## Form test receiver
+
+The website learns where to post its renewal, adoption, interest, partner info and gated
+content forms from `salesforce/forms/` and `webview-settings/`. Every environment's database
+holds the same live Pardot addresses. Where `FORM_TEST_RECEIVER` is on (`local` and `dev`),
+both endpoints publish `salesforce/form-test/<form>/` instead, whatever is saved
+(`salesforce/form_test.py`). It records the post, sends nothing on, and redirects to
+`success_location` like Pardot. Read submissions in the Django admin under "Form test
+submissions"; the newest 500 are kept.
+
+- A new form that posts to Pardot needs an entry in `form_test.FORMS`, or dev will send it live.
+- Staging still posts to live Pardot, so use clearly labeled test data there.
+- The receiver can't catch a field that Pardot or Salesforce would reject.
+
 ## Additional Documentation
 
 - [CMS Editing Documentation](https://openstax.atlassian.net/wiki/spaces/BIT/pages/2193391617/CMS+Editing)

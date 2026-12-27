@@ -2,6 +2,7 @@ from datetime import date
 from collections import OrderedDict
 from .models import School, AdoptionOpportunityRecord, Partner, SalesforceForms, ResourceDownload, SavingsNumber
 from rest_framework import serializers
+from .form_test import use_test_urls
 
 
 class SchoolSerializer(serializers.ModelSerializer):
@@ -237,6 +238,9 @@ class PartnerSerializer(serializers.ModelSerializer):
 
 
 class SalesforceFormsSerializer(serializers.ModelSerializer):
+    def to_representation(self, instance):
+        return use_test_urls(super().to_representation(instance))
+
     class Meta:
         model = SalesforceForms
         fields = ('oid', 'debug', 'debug_email', 'posting_url', 'adoption_form_posting_url', 'interest_form_posting_url', 'tech_scout_form_posting_url')
