@@ -145,6 +145,8 @@ method a view supports and read every field it returns. List serializer fields b
 (`fields = '__all__'` publishes new model fields on its own) and give a view only the
 methods its callers use. `PartnerSerializer` leaves out the Salesforce IDs, partner
 status, lead sharing and equity rating that `update_partners` syncs for the admin.
+The partners page filter menu comes from the registry in `salesforce/partner_filters.py`,
+whose docstring lists every place a new partner field has to be added.
 Errata text is stored as typed and escaped by `ErrataSerializer` on the way out,
 because the site renders it as raw HTML.
 
@@ -234,6 +236,21 @@ editing `TableBlock`'s sub-blocks drifts every StreamField that nests it
 (`news.PressIndex.faqs`, `pages.RootPage.body`, …). These are state-only, no
 schema change — but CI runs `makemigrations --check`, so generate them.
 
+## K12 Subject Pages
+
+Two models are named `K12Subject`: the page (`pages`) and the snippet (`snippets`).
+The page's `k12_subject` field links to the snippet, which supplies the intro text,
+image and category. `K12Subject.listed_books()` on the snippet decides which books
+the page lists. Titles and names can change without breaking the link.
+
+- The field is required to publish but nullable, and the API returns empty values
+  when it is blank.
+- It is `SET_NULL` because modelcluster raises when it restores a draft whose
+  `PROTECT` target is gone. The `before_delete_snippet` hook in
+  `snippets/wagtail_hooks.py` blocks deleting a subject that a page or its
+  latest draft uses.
+- It can't be called `subject`: `pages.Subject` already puts that name on `Page`.
+
 ## Home Page Workflow (Promote to Home)
 
 The `RootPage` (site root, serves `/`) never moves between environments — it was
@@ -303,6 +320,21 @@ form stays until everyone has switched; a later PR removes it.
 - `manage.py accounts_sso_report` (read-only) writes a CSV of active CMS users
   with their Accounts match and the roles they still need. Run it before
   turning the flag on in an environment.
+
+## School Sync
+
+`update_schools` copies Salesforce accounts (industry HE or K12, plus "Find Me A
+Home") into `salesforce.School`. It runs two ways:
+
+- **Daily, `--days=3`:** only accounts changed or deleted in the last 3 days. The
+  query includes deleted accounts, so a school merged into another in Salesforce is
+  removed here too. A missed run is caught by the next one within 3 days.
+- **Monthly, on the 8th:** every school, then the Mapbox upload. This also catches
+  anything the daily run missed.
+
+`sync_thank_you_notes` matches notes to these rows by name. It can follow a merged
+account only while the old one is in Salesforce's recycle bin (15 days), so the
+school list has to stay fresher than that.
 
 ## Server-side PostHog Events
 
