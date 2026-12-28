@@ -1,0 +1,17 @@
+{% if self.instance.pk %}
+{% with pages=self.instance.subject_pages.all book_count=self.instance.listed_books.count %}
+<div class="help-block help-info">
+    {% if pages %}
+        <p>
+            Changes to the intro text, image and category appear on
+            {% for page in pages %}<a href="{% url 'wagtailadmin_pages:edit' page.pk %}">{{ page.title }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}
+            as soon as you save.
+            {{ book_count }} book{{ book_count|pluralize }} tagged with this subject {{ book_count|pluralize:"is,are" }} listed there.
+        </p>
+    {% else %}
+        <p>No K12 subject page uses this subject.</p>
+    {% endif %}
+    <p>The name, color, category, image and link also appear in the subject list on the main K12 page.</p>
+</div>
+{% endwith %}
+{% endif %}

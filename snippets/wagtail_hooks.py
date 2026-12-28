@@ -7,7 +7,10 @@ a thin ``SnippetViewSet`` and bundle related ones into ``SnippetViewSetGroup``s 
 the sidebar reads by topic (Subjects, Resources, Blog, Webinar Content, Reusable
 Content). Models are unchanged — this is purely admin/menu wiring, no migrations.
 """
+from django.shortcuts import redirect
+from django.urls import reverse
 from wagtail import hooks
+from wagtail.admin import messages
 from wagtail.admin.viewsets.pages import PageListingViewSet
 from wagtail.snippets.models import register_snippet
 from wagtail.snippets.views.snippets import SnippetViewSet, SnippetViewSetGroup
@@ -49,6 +52,21 @@ class K12SubjectViewSet(SnippetViewSet):
     menu_label = "K12 Subjects"
     list_display = ("name", "subject_category", "subject_color")
     list_filter = ("subject_category",)
+
+
+@hooks.register("before_delete_snippet")
+def block_delete_of_k12_subject_in_use(request, instances):
+    in_use = [s for s in instances if isinstance(s, K12Subject) and s.subject_pages.exists()]
+    if not in_use:
+        return None
+    for subject in in_use:
+        titles = ", ".join(subject.subject_pages.values_list("title", flat=True))
+        messages.error(
+            request,
+            f"{subject.name} can't be deleted because these K12 pages use it: {titles}. "
+            "Pick a different subject on those pages first.",
+        )
+    return redirect(reverse(K12Subject.snippet_viewset.get_url_name("list")))
 
 
 class SubjectCategoryViewSet(SnippetViewSet):

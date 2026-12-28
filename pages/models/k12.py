@@ -1,5 +1,5 @@
 from django.db import models
-from wagtail.admin.panels import FieldPanel, TitleFieldPanel
+from wagtail.admin.panels import FieldPanel, HelpPanel, MultiFieldPanel, TitleFieldPanel
 from wagtail.admin.widgets.slug import SlugInput
 from wagtail import blocks
 from wagtail.fields import RichTextField, StreamField
@@ -8,7 +8,7 @@ from wagtail.api import APIField
 
 from openstax.api_fields import ExpandedRichTextField
 from openstax.preview import FrontendPreviewMixin
-from books.models import Book, BookFacultyResources, BookStudentResources
+from books.models import BookFacultyResources, BookStudentResources
 
 
 from pages.custom_blocks import FAQBlock, \
@@ -204,6 +204,16 @@ class K12MainPage(FrontendPreviewMixin, Page):
 
 
 class K12Subject(FrontendPreviewMixin, Page):
+    # SET_NULL, not PROTECT: modelcluster raises when it restores a draft whose
+    # PROTECT target is gone. snippets.wagtail_hooks blocks the delete instead.
+    k12_subject = models.ForeignKey(
+        snippets.K12Subject,
+        null=True,
+        on_delete=models.SET_NULL,
+        related_name='subject_pages',
+        verbose_name='K12 subject',
+        help_text='Sets the intro text, image and category on this page, and which books it lists.'
+    )
     subheader = models.TextField(default='HIGH SCHOOL')
     books_heading = models.TextField(default='')
     books_short_desc = RichTextField(default='')
@@ -233,61 +243,48 @@ class K12Subject(FrontendPreviewMixin, Page):
 
     @property
     def subject_intro(self):
-        for subject in snippets.K12Subject.objects.filter(locale=self.locale, name=self.title).order_by('name'):
-            subject_intro = subject.intro_text
-        return subject_intro
+        return (self.k12_subject.intro_text or '') if self.k12_subject else ''
 
     @property
     def subject_image(self):
-        for subject in snippets.K12Subject.objects.filter(locale=self.locale, name=self.title).order_by('name'):
-            subject_image = subject.subject_image
-        return subject_image
+        return self.k12_subject.subject_image if self.k12_subject else None
 
     @property
     def subject_category(self):
-        for subject in snippets.K12Subject.objects.filter(locale=self.locale, name=self.title).order_by('name'):
-            subject_category = subject.subject_category
-        return subject_category
+        return self.k12_subject.subject_category if self.k12_subject else ''
 
     @property
     def books(self):
-        books = Book.objects.order_by('path')
+        if not self.k12_subject:
+            return []
         book_data = []
-        for book in books:
-            k12subjects = []
-            for subject in book.k12book_subjects.all():
-                k12subjects.append(subject.subject_name)
-            subjects = []
-            for subject in book.book_subjects.all():
-                subjects.append(subject.subject_name)
-            if book.k12book_subjects is not None \
-                    and self.title in k12subjects \
-                    and book.book_state not in ['retired', 'draft']:
-                book_data.append({
-                    'id': book.id,
-                    'slug': 'books/{}'.format(book.slug),
-                    'title': book.title,
-                    'description': book.description,
-                    'cover_url': book.cover_url,
-                    'is_ap': book.is_ap,
-                    'is_hs': 'High School' in subjects,
-                    'cover_color': book.cover_color,
-                    'pdf_url': book.pdf_url,
-                    'high_resolution_pdf_url': book.pdf_url,  # deprecated alias
-                    'webview_link': book.webview_link,
-                    'webview_rex_link': book.webview_rex_link,
-                    'bookshare_link': book.bookshare_link,
-                    'amazon_coming_soon': book.amazon_coming_soon,
-                    'amazon_link': book.amazon_link,
-                    'bookstore_coming_soon': book.bookstore_coming_soon,
-                    'salesforce_abbreviation': book.salesforce_abbreviation,
-                    'salesforce_name': book.salesforce_name,
-                    'urls': book.book_urls(),
-                    'updated': book.updated,
-                    'created': book.created,
-                    'publish_date': book.publish_date,
-                    'last_updated_pdf': book.last_updated_pdf
-                })
+        for book in self.k12_subject.listed_books().prefetch_related('book_subjects__subject'):
+            subjects = [subject.subject_name for subject in book.book_subjects.all()]
+            book_data.append({
+                'id': book.id,
+                'slug': 'books/{}'.format(book.slug),
+                'title': book.title,
+                'description': book.description,
+                'cover_url': book.cover_url,
+                'is_ap': book.is_ap,
+                'is_hs': 'High School' in subjects,
+                'cover_color': book.cover_color,
+                'pdf_url': book.pdf_url,
+                'high_resolution_pdf_url': book.pdf_url,  # deprecated alias
+                'webview_link': book.webview_link,
+                'webview_rex_link': book.webview_rex_link,
+                'bookshare_link': book.bookshare_link,
+                'amazon_coming_soon': book.amazon_coming_soon,
+                'amazon_link': book.amazon_link,
+                'bookstore_coming_soon': book.bookstore_coming_soon,
+                'salesforce_abbreviation': book.salesforce_abbreviation,
+                'salesforce_name': book.salesforce_name,
+                'urls': book.book_urls(),
+                'updated': book.updated,
+                'created': book.created,
+                'publish_date': book.publish_date,
+                'last_updated_pdf': book.last_updated_pdf
+            })
         return book_data
 
     def student_resource_headers(self):
@@ -390,6 +387,10 @@ class K12Subject(FrontendPreviewMixin, Page):
     ]
 
     content_panels = Page.content_panels + [
+        MultiFieldPanel([
+            FieldPanel('k12_subject'),
+            HelpPanel(template='pages/panels/k12_subject_summary.html'),
+        ], heading='K12 subject'),
         FieldPanel('subheader'),
         FieldPanel('books_heading'),
         FieldPanel('books_short_desc'),
