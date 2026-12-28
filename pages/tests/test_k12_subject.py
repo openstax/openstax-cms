@@ -149,6 +149,24 @@ class K12SubjectAdminTests(K12SubjectTestCase):
                 self.assertContains(response, 'be deleted because these K12 pages use it: Pyschology')
                 self.assertTrue(K12Subject.objects.filter(pk=self.psychology.pk).exists())
 
+    def test_subject_picked_only_in_a_draft_cannot_be_deleted(self):
+        other = K12Subject.objects.create(name='Other')
+        self.assertEqual(self.post_page(k12_subject=other.pk).status_code, 302)
+        self.page.refresh_from_db()
+        self.assertEqual(self.page.k12_subject, self.psychology)
+
+        single = reverse('wagtailsnippets_snippets_k12subject:delete', args=[other.pk])
+        bulk = reverse('wagtail_bulk_action', args=['snippets', 'k12subject', 'delete'])
+        for url in (single, f'{bulk}?id={other.pk}'):
+            with self.subTest(url=url):
+                response = self.client.post(url, follow=True)
+                self.assertContains(response, 'use it: Pyschology (draft)')
+                self.assertTrue(K12Subject.objects.filter(pk=other.pk).exists())
+
+        response = self.client.get(reverse('wagtailsnippets_snippets_k12subject:edit', args=[other.pk]))
+        self.assertContains(response, 'Unpublished drafts of')
+        self.assertNotContains(response, 'No K12 subject page uses this subject')
+
     def test_unused_subject_can_be_deleted(self):
         unused = K12Subject.objects.create(name='Unused')
         self.client.post(reverse('wagtailsnippets_snippets_k12subject:delete', args=[unused.pk]))

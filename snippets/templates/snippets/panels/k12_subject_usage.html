@@ -1,5 +1,5 @@
 {% if self.instance.pk %}
-{% with pages=self.instance.subject_pages.all book_count=self.instance.listed_books.count %}
+{% with pages=self.instance.subject_pages.all draft_pages=self.instance.draft_only_pages book_count=self.instance.listed_books.count %}
 <div class="help-block help-info">
     {% if pages %}
         <p>
@@ -8,8 +8,15 @@
             as soon as you save.
             {{ book_count }} book{{ book_count|pluralize }} tagged with this subject {{ book_count|pluralize:"is,are" }} listed there.
         </p>
-    {% else %}
+    {% elif not draft_pages %}
         <p>No K12 subject page uses this subject.</p>
+    {% endif %}
+    {% if draft_pages %}
+        <p>
+            Unpublished drafts of
+            {% for page in draft_pages %}<a href="{% url 'wagtailadmin_pages:edit' page.pk %}">{{ page.get_admin_display_title }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}
+            also use this subject.
+        </p>
     {% endif %}
     <p>The name, color, category, image and link also appear in the subject list on the main K12 page.</p>
 </div>

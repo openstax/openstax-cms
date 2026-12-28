@@ -247,7 +247,8 @@ the page lists. Titles and names can change without breaking the link.
   when it is blank.
 - It is `SET_NULL` because modelcluster raises when it restores a draft whose
   `PROTECT` target is gone. The `before_delete_snippet` hook in
-  `snippets/wagtail_hooks.py` blocks deleting a subject that a page uses.
+  `snippets/wagtail_hooks.py` blocks deleting a subject that a page or its
+  latest draft uses.
 - It can't be called `subject`: `pages.Subject` already puts that name on `Page`.
 
 ## Home Page Workflow (Promote to Home)

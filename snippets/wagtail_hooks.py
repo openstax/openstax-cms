@@ -56,11 +56,16 @@ class K12SubjectViewSet(SnippetViewSet):
 
 @hooks.register("before_delete_snippet")
 def block_delete_of_k12_subject_in_use(request, instances):
-    in_use = [s for s in instances if isinstance(s, K12Subject) and s.subject_pages.exists()]
+    in_use = {}
+    for subject in instances:
+        if isinstance(subject, K12Subject):
+            titles = [page.title for page in subject.subject_pages.all()]
+            titles += [f"{page.get_admin_display_title()} (draft)" for page in subject.draft_only_pages()]
+            if titles:
+                in_use[subject] = ", ".join(titles)
     if not in_use:
         return None
-    for subject in in_use:
-        titles = ", ".join(subject.subject_pages.values_list("title", flat=True))
+    for subject, titles in in_use.items():
         messages.error(
             request,
             f"{subject.name} can't be deleted because these K12 pages use it: {titles}. "

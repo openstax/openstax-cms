@@ -77,6 +77,11 @@ class K12Subject(TranslatableMixin, models.Model):
 
     subject_image = property(get_subject_image)
 
+    def draft_only_pages(self):
+        """K12 pages whose latest draft picks this subject but whose saved page doesn't."""
+        return self.subject_pages.model.objects.filter(
+            latest_revision__content__k12_subject=self.pk).exclude(k12_subject=self)
+
     def listed_books(self):
         """Books shown on this subject's K12 page."""
         # books.models imports this module.
