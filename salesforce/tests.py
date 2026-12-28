@@ -207,14 +207,86 @@ class UpdateSchoolsCommandTest(TestCase):
         school.update(overrides)
         return school
 
-    @patch('salesforce.management.commands.update_schools.invalidate_cloudfront_caches')
-    @patch('salesforce.management.commands.update_schools.Salesforce')
-    def test_update_schools_updates_first_duplicate_salesforce_id(self, salesforce, _invalidate):
+    def setUp(self):
+        module = 'salesforce.management.commands.update_schools.'
+        self.salesforce = self.start_patch(module + 'Salesforce')
+        self.salesforce.return_value.__exit__.return_value = False
+        self.sf = self.salesforce.return_value.__enter__.return_value
+        self.invalidate_schools = self.start_patch(module + 'invalidate_cloudfront_caches')
+        self.invalidate_pages = self.start_patch(module + 'request_page_invalidation')
+
+    def start_patch(self, target):
+        patcher = patch(target)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    def sync_recent(self, *accounts):
+        self.sf.query_all.return_value = {'records': [
+            self.sf_school(**{'IsDeleted': False, **account}) for account in accounts]}
+        call_command('update_schools', '--days=3')
+
+    def test_recent_sync_reads_changed_and_deleted_accounts(self):
+        self.sync_recent()
+        query = self.sf.query_all.call_args
+        self.assertIn('WHERE SystemModstamp >= LAST_N_DAYS:3', query.args[0])
+        self.assertTrue(query.kwargs['include_deleted'])
+        self.sf.bulk.Account.query.assert_not_called()
+
+    def test_recent_sync_updates_and_creates_schools_and_leaves_the_rest(self):
+        changed = School.objects.create(salesforce_id='001changed', name='Old name')
+        untouched = School.objects.create(salesforce_id='001untouched', name='Untouched')
+
+        self.sync_recent(
+            {'Id': '001changed', 'Name': 'New name', 'Research_Agreement_Start_Date__c': '2026-12-01',
+             'Research_Agreement_End_Date__c': None},
+            {'Id': '001new', 'Name': 'New school', 'Industry': 'K12'},
+        )
+
+        changed.refresh_from_db()
+        self.assertEqual(changed.name, 'New name')
+        self.assertEqual(changed.research_agreement_start_date, datetime.date(2026, 12, 1))
+        self.assertIsNone(changed.research_agreement_end_date)
+        self.assertTrue(School.objects.filter(salesforce_id='001new').exists())
+        self.assertTrue(School.objects.filter(pk=untouched.pk).exists())
+
+    def test_recent_sync_removes_deleted_accounts_and_ones_that_are_not_schools(self):
+        for salesforce_id in ('001merged', '001company', '001home'):
+            School.objects.create(salesforce_id=salesforce_id, name=salesforce_id)
+
+        self.sync_recent(
+            {'Id': '001merged', 'IsDeleted': True},
+            {'Id': '001company', 'Industry': 'Other'},
+            {'Id': '001neverhere', 'Industry': None},
+            {'Id': '001home', 'Name': 'Find Me A Home', 'Industry': None},
+        )
+
+        self.assertEqual(list(School.objects.values_list('salesforce_id', flat=True)), ['001home'])
+
+    def test_every_sync_clears_the_school_and_page_caches(self):
+        self.sync_recent()
+        self.invalidate_schools.assert_called_once_with('salesforce/schools')
+        self.invalidate_pages.assert_called_once_with()
+
+    def test_salesforce_failure_changes_nothing(self):
+        School.objects.create(salesforce_id='001school', name='School')
+        self.sf.query_all.side_effect = RuntimeError
+        with self.assertRaises(RuntimeError):
+            call_command('update_schools', '--days=3')
+        self.assertEqual(School.objects.count(), 1)
+        self.invalidate_pages.assert_not_called()
+
+    def test_full_sync_removes_schools_missing_from_salesforce(self):
+        School.objects.create(salesforce_id='001gone', name='Gone')
+        self.sf.bulk.Account.query.return_value = [[self.sf_school(Id='001a')], [self.sf_school(Id='001b')]]
+        call_command('update_schools')
+        self.assertEqual(
+            set(School.objects.values_list('salesforce_id', flat=True)), {'001a', '001b'})
+
+    def test_update_schools_updates_first_duplicate_salesforce_id(self):
         first_school = School.objects.create(salesforce_id='001duplicate', name='First duplicate')
         second_school = School.objects.create(salesforce_id='001duplicate', name='Second duplicate')
 
-        sf = salesforce.return_value.__enter__.return_value
-        sf.bulk.Account.query.return_value = [[self.sf_school()]]
+        self.sf.bulk.Account.query.return_value = [[self.sf_school()]]
 
         call_command('update_schools')
 
@@ -223,85 +295,6 @@ class UpdateSchoolsCommandTest(TestCase):
         self.assertEqual(first_school.name, 'Salesforce School')
         self.assertEqual(second_school.name, 'Second duplicate')
         self.assertEqual(School.objects.filter(salesforce_id='001duplicate').count(), 2)
-
-
-class UpdateResearchAgreementsCommandTest(TestCase):
-    def setUp(self):
-        module = 'salesforce.management.commands.update_research_agreements.'
-        self.salesforce = self.start_patch(module + 'Salesforce')
-        self.invalidate_schools = self.start_patch(module + 'invalidate_cloudfront_caches')
-        self.invalidate_pages = self.start_patch(module + 'request_page_invalidation')
-        self.today = timezone.localdate()
-
-    def start_patch(self, target):
-        patcher = patch(target)
-        self.addCleanup(patcher.stop)
-        return patcher.start()
-
-    def run_command(self, *agreements):
-        sf = self.salesforce.return_value.__enter__.return_value
-        sf.query_all.return_value = {'records': [
-            {
-                'Id': salesforce_id,
-                'Research_Agreement_Start_Date__c': start,
-                'Research_Agreement_End_Date__c': end,
-            }
-            for salesforce_id, start, end in agreements
-        ]}
-        call_command('update_research_agreements')
-
-    def create_school(self, start=None, end=None):
-        return School.objects.create(
-            salesforce_id='001school', name='School',
-            research_agreement_start_date=start, research_agreement_end_date=end)
-
-    def assert_dates(self, school, start, end):
-        school.refresh_from_db()
-        self.assertEqual(school.research_agreement_start_date, start)
-        self.assertEqual(school.research_agreement_end_date, end)
-
-    def test_sets_new_agreement_and_clears_caches(self):
-        school = self.create_school()
-        self.run_command(('001school', '2026-12-01', '2028-12-01'), ('001notincms', '2026-12-01', None))
-        self.assert_dates(school, datetime.date(2026, 12, 1), datetime.date(2028, 12, 1))
-        self.assertEqual(School.objects.count(), 1)
-        self.invalidate_schools.assert_called_once_with('salesforce/schools')
-        self.invalidate_pages.assert_called_once_with()
-
-    def test_clears_agreement_removed_from_salesforce(self):
-        school = self.create_school(datetime.date(2026, 1, 1), datetime.date(2030, 1, 1))
-        self.run_command()
-        self.assert_dates(school, None, None)
-        self.invalidate_pages.assert_called_once_with()
-
-    def test_unchanged_agreement_leaves_caches_alone(self):
-        start, end = self.today - datetime.timedelta(days=10), self.today + datetime.timedelta(days=10)
-        self.create_school(start, end)
-        self.run_command(('001school', start.isoformat(), end.isoformat()))
-        self.invalidate_schools.assert_not_called()
-        self.invalidate_pages.assert_not_called()
-
-    def test_clears_caches_when_an_agreement_starts_or_has_just_ended(self):
-        day = datetime.timedelta(days=1)
-        for start, end in (
-            (self.today, self.today + 10 * day),
-            (self.today - 10 * day, self.today - day),
-        ):
-            with self.subTest(start=start, end=end):
-                School.objects.all().delete()
-                self.invalidate_pages.reset_mock()
-                self.create_school(start, end)
-                self.run_command(('001school', start.isoformat(), end.isoformat()))
-                self.invalidate_pages.assert_called_once_with()
-
-    def test_salesforce_failure_keeps_agreements(self):
-        start, end = datetime.date(2026, 1, 1), datetime.date(2030, 1, 1)
-        school = self.create_school(start, end)
-        self.salesforce.return_value.__enter__.return_value.query_all.side_effect = RuntimeError
-        self.salesforce.return_value.__exit__.return_value = False
-        with self.assertRaises(RuntimeError):
-            call_command('update_research_agreements')
-        self.assert_dates(school, start, end)
 
 
 class SyncSalesforceBookNamesCommandTest(TestCase):
