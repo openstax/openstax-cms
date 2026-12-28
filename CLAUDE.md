@@ -321,6 +321,21 @@ form stays until everyone has switched; a later PR removes it.
   with their Accounts match and the roles they still need. Run it before
   turning the flag on in an environment.
 
+## School Sync
+
+`update_schools` copies Salesforce accounts (industry HE or K12, plus "Find Me A
+Home") into `salesforce.School`. It runs two ways:
+
+- **Daily, `--days=3`:** only accounts changed or deleted in the last 3 days. The
+  query includes deleted accounts, so a school merged into another in Salesforce is
+  removed here too. A missed run is caught by the next one within 3 days.
+- **Monthly, on the 8th:** every school, then the Mapbox upload. This also catches
+  anything the daily run missed.
+
+`sync_thank_you_notes` matches notes to these rows by name. It can follow a merged
+account only while the old one is in Salesforce's recycle bin (15 days), so the
+school list has to stay fresher than that.
+
 ## Server-side PostHog Events
 
 `errata_submitted` and `thankyou_note_submitted` are captured in the API views
