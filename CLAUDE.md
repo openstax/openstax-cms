@@ -236,6 +236,21 @@ editing `TableBlock`'s sub-blocks drifts every StreamField that nests it
 (`news.PressIndex.faqs`, `pages.RootPage.body`, …). These are state-only, no
 schema change — but CI runs `makemigrations --check`, so generate them.
 
+## K12 Subject Pages
+
+Two models are named `K12Subject`: the page (`pages`) and the snippet (`snippets`).
+The page's `k12_subject` field links to the snippet, which supplies the intro text,
+image and category. `K12Subject.listed_books()` on the snippet decides which books
+the page lists. Titles and names can change without breaking the link.
+
+- The field is required to publish but nullable, and the API returns empty values
+  when it is blank.
+- It is `SET_NULL` because modelcluster raises when it restores a draft whose
+  `PROTECT` target is gone. The `before_delete_snippet` hook in
+  `snippets/wagtail_hooks.py` blocks deleting a subject that a page or its
+  latest draft uses.
+- It can't be called `subject`: `pages.Subject` already puts that name on `Page`.
+
 ## Home Page Workflow (Promote to Home)
 
 The `RootPage` (site root, serves `/`) never moves between environments — it was
