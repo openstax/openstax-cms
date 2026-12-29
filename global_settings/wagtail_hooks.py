@@ -5,7 +5,8 @@ from django.templatetags.static import static
 from django.urls import path, reverse
 from django.utils.html import format_html
 from wagtail.admin.menu import Menu, MenuItem, SubmenuMenuItem
-from wagtail.contrib.redirects.permissions import permission_policy as redirects_permission_policy
+from wagtail.contrib.redirects.models import Redirect
+from wagtail.permissions import policy_registry
 
 from global_settings import views
 
@@ -36,7 +37,7 @@ content_menu = Menu(
 
 class RedirectsMenuItem(MenuItem):
     def is_shown(self, request):
-        return redirects_permission_policy.user_has_any_permission(
+        return policy_registry.get_by_type(Redirect).user_has_any_permission(
             request.user, ["add", "change", "delete"]
         )
 

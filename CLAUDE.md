@@ -6,10 +6,10 @@ OpenStax CMS is a content management system built with **Wagtail CMS** on top of
 
 ## Technology Stack
 
-- **Framework**: Django 6.0
-- **CMS**: Wagtail 7.4 (LTS)
-- **Database**: PostgreSQL (≥ 13) or SQLite
-- **Language**: Python ≥ 3.11 (project virtualenv runs 3.14)
+- **Framework**: Django 6.1
+- **CMS**: Wagtail 8.1
+- **Database**: PostgreSQL (≥ 15) or SQLite
+- **Language**: Python ≥ 3.12 (project virtualenv runs 3.14)
 
 ## Local Environment (IMPORTANT)
 
@@ -71,8 +71,8 @@ openstax-cms/
 
 ### Prerequisites
 
-- Python ≥ 3.11
-- PostgreSQL ≥ 13 (or use SQLite for development)
+- Python ≥ 3.12
+- PostgreSQL ≥ 15 (or use SQLite for development)
 - pip (Python package manager)
 
 ### Installation Steps
@@ -145,6 +145,8 @@ method a view supports and read every field it returns. List serializer fields b
 (`fields = '__all__'` publishes new model fields on its own) and give a view only the
 methods its callers use. `PartnerSerializer` leaves out the Salesforce IDs, partner
 status, lead sharing and equity rating that `update_partners` syncs for the admin.
+The partners page filter menu comes from the registry in `salesforce/partner_filters.py`,
+whose docstring lists every place a new partner field has to be added.
 Errata text is stored as typed and escaped by `ErrataSerializer` on the way out,
 because the site renders it as raw HTML.
 
@@ -175,7 +177,7 @@ publishes** (a human reviews and publishes in the Wagtail admin).
   AI-authoring spec and the in-CMS MCP server plan (`django-mcp-server` +
   `django-oauth-toolkit` + DCR) live there.
 
-Wagtail 7.4 note: prefer **deferred validation** for draft saves (required-field
+Prefer **deferred validation** for draft saves (required-field
 checks happen at publish time) and `ImageRenditionField` for headless images.
 
 ## AI Authoring Assists (`ai_assist/`)
@@ -233,6 +235,21 @@ bakes each StreamField's full block-tree deconstruction into migration state, so
 editing `TableBlock`'s sub-blocks drifts every StreamField that nests it
 (`news.PressIndex.faqs`, `pages.RootPage.body`, …). These are state-only, no
 schema change — but CI runs `makemigrations --check`, so generate them.
+
+## K12 Subject Pages
+
+Two models are named `K12Subject`: the page (`pages`) and the snippet (`snippets`).
+The page's `k12_subject` field links to the snippet, which supplies the intro text,
+image and category. `K12Subject.listed_books()` on the snippet decides which books
+the page lists. Titles and names can change without breaking the link.
+
+- The field is required to publish but nullable, and the API returns empty values
+  when it is blank.
+- It is `SET_NULL` because modelcluster raises when it restores a draft whose
+  `PROTECT` target is gone. The `before_delete_snippet` hook in
+  `snippets/wagtail_hooks.py` blocks deleting a subject that a page or its
+  latest draft uses.
+- It can't be called `subject`: `pages.Subject` already puts that name on `Page`.
 
 ## Home Page Workflow (Promote to Home)
 
@@ -304,6 +321,21 @@ form stays until everyone has switched; a later PR removes it.
   with their Accounts match and the roles they still need. Run it before
   turning the flag on in an environment.
 
+## School Sync
+
+`update_schools` copies Salesforce accounts (industry HE or K12, plus "Find Me A
+Home") into `salesforce.School`. It runs two ways:
+
+- **Daily, `--days=3`:** only accounts changed or deleted in the last 3 days. The
+  query includes deleted accounts, so a school merged into another in Salesforce is
+  removed here too. A missed run is caught by the next one within 3 days.
+- **Monthly, on the 8th:** every school, then the Mapbox upload. This also catches
+  anything the daily run missed.
+
+`sync_thank_you_notes` matches notes to these rows by name. It can follow a merged
+account only while the old one is in Salesforce's recycle bin (15 days), so the
+school list has to stay fresher than that.
+
 ## Server-side PostHog Events
 
 `errata_submitted` and `thankyou_note_submitted` are captured in the API views
@@ -316,6 +348,22 @@ form fields. CloudFront strips cookies and headers on `/apps/cms/api/*`, so the 
 is the only way they arrive. They are untrusted: `browser_ids(request)` validates
 them and drops bad values. Identity is the account UUID, else the browser ID, else
 the SDK's personless ID. The frontend must not also send these two events.
+
+## Form test receiver
+
+The website learns where to post its renewal, adoption, interest, partner info and gated
+content forms from `salesforce/forms/` and `webview-settings/`, and every environment's
+database holds the same live Pardot addresses. The contact form posts to a live Zapier address
+in osweb's code unless `webview-settings/` has a `contactEndpoint`, which only the receiver adds.
+
+Where `FORM_TEST_RECEIVER` is on (`local` and `dev`), both endpoints publish
+`salesforce/form-test/<form>/` instead, whatever is saved (`salesforce/form_test.py`). It
+records the post, sends nothing on, and redirects to `success_location` like Pardot. Read
+submissions in the Django admin under "Form test submissions"; the newest 500 are kept.
+
+- A new form needs an entry in `WEBVIEW_SETTINGS` or `SALESFORCE_FORMS` there, or dev will send it live.
+- Staging still posts to live Pardot and Zapier, so use clearly labeled test data there.
+- The receiver can't catch a field that Pardot or Salesforce would reject.
 
 ## Additional Documentation
 

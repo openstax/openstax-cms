@@ -73,7 +73,7 @@ class PartnerAdminViewTests(TestCase):
         # A read-only panel renders the value but no editable input for the field.
         self.assertNotContains(response, 'name="salesforce_id"')
 
-    @patch("wagtail.admin.views.generic.models.log")
+    @patch("wagtail.actions.edit.log")
     @patch("salesforce.signals.invalidate_cloudfront_caches")
     def test_edit_save_sets_from_admin_site_and_busts_cache(self, mock_invalidate, _mock_log):
         from salesforce.wagtail_hooks import PartnerEditView
@@ -84,6 +84,9 @@ class PartnerAdminViewTests(TestCase):
             def __init__(self, instance):
                 self.instance = instance
 
+            def is_valid(self):
+                return True
+
             def save(self):
                 self.instance.save()
                 return self.instance
@@ -91,7 +94,9 @@ class PartnerAdminViewTests(TestCase):
             def has_changed(self):
                 return True
 
-        view = PartnerEditView()
+        view = PartnerEditView(model=Partner)
+        view.request = RequestFactory().post("/admin/partners/")
+        view.request.user = User.objects.get(username="admin")
         view.form = _FakeForm(partner)
         view.save_instance()
 
