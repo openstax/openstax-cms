@@ -13,3 +13,4 @@ class AddRedirectViewTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "You need to format Redirect From with /l/")
+        self.assertContains(response, "wagtailadmin/js/page-chooser.js")
