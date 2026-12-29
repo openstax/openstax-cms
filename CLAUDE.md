@@ -336,6 +336,11 @@ visitors. The answer is `{"location": ...}`, or a 404 when there is no redirect.
 CloudFront keeps a 200 for a year, so saving or deleting a redirect and publishing or
 unpublishing a page all invalidate this path.
 
+A redirect is only followed when nothing is at its address. `redirects/forms.py`
+rejects an address that a live page or a website route already has, and a redirect with
+no destination. It covers the add and edit forms. Wagtail's CSV import builds its own
+form, so imported rows skip these checks.
+
 `redirects/middleware.py` handles `/l/` and `/r/` links. It counts clicks per day in
 `ShortLinkClicks` (GETs that don't look like bots), which the list shows as "Clicks,
 last 90 days". CloudFront must not cache these paths, or the clicks never reach the
