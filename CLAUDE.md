@@ -336,11 +336,11 @@ visitors. The answer is `{"location": ...}`, or a 404 when there is no redirect.
 CloudFront keeps a 200 for a year, so saving or deleting a redirect and publishing or
 unpublishing a page all invalidate this path.
 
-`redirects/middleware.py` lets CloudFront keep `/l/` and `/r/` redirects for a year and
-browsers for 5 minutes. The same events invalidate them. Browsers can't be cleared, so
-keep their time short.
-The middleware also copies `utm_*` tags from a short link to an openstax.org
-destination, because GA and PostHog see only the page the visitor lands on.
+`redirects/middleware.py` handles `/l/` and `/r/` links. It counts clicks per day in
+`ShortLinkClicks` (GETs that don't look like bots), which the list shows as "Clicks,
+last 90 days". CloudFront must not cache these paths, or the clicks never reach the
+CMS. The middleware also copies `utm_*` tags to an openstax.org destination, because GA
+and PostHog see only the page the visitor lands on.
 
 ## Process Warm-up
 

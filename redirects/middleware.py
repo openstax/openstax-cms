@@ -3,10 +3,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 from django.utils.cache import patch_cache_control
 from wagtail.contrib.redirects.middleware import RedirectMiddleware
 
-from .filters import SHORT_LINK_PREFIXES
-
-BROWSER_SECONDS = 300
-CLOUDFRONT_SECONDS = 31536000
+from .clicks import SHORT_LINK_PREFIXES, record_click
 
 
 def add_utm_tags(location, request):
@@ -31,17 +28,16 @@ def add_utm_tags(location, request):
 
 
 class ShortLinkMiddleware(RedirectMiddleware):
-    """Wagtail's redirects, with /l/ and /r/ links cached and their UTM tags kept.
+    """Wagtail's redirects, with clicks counted and UTM tags kept for /l/ and /r/ links.
 
-    CloudFront can keep one for a year because saving a redirect invalidates it.
-    Nothing can clear a browser, and it keeps a 301 with no lifetime indefinitely.
+    no-cache makes a browser ask each time. It would otherwise keep a 301
+    indefinitely, and we would miss its later clicks and it our edits.
     """
 
     def process_response(self, request, response):
         redirect = super().process_response(request, response)
         if redirect is not response and request.path.startswith(SHORT_LINK_PREFIXES):
             redirect['Location'] = add_utm_tags(redirect['Location'], request)
-            patch_cache_control(
-                redirect, public=True, max_age=BROWSER_SECONDS, s_maxage=CLOUDFRONT_SECONDS
-            )
+            patch_cache_control(redirect, no_cache=True)
+            record_click(request)
         return redirect

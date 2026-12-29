@@ -1,13 +1,15 @@
 import django_filters
 from django import forms
-from django.db.models import Count, Q
+from django.db.models import Count, Exists, Q
 from django.db.models.functions import Lower
 
 from wagtail.admin.filters import DateRangePickerWidget
 from wagtail.contrib.redirects.filters import RedirectsReportFilterSet
 from wagtail.contrib.redirects.models import Redirect
 
-SHORT_LINK_PREFIXES = ('/l/', '/r/')
+from .clicks import RECENT_DAYS, SHORT_LINK_PREFIXES, recent_clicks
+
+SHORT_LINKS = Q(*[('old_path__startswith', p) for p in SHORT_LINK_PREFIXES], _connector=Q.OR)
 
 
 class RedirectFilterSet(RedirectsReportFilterSet):
@@ -30,12 +32,20 @@ class RedirectFilterSet(RedirectsReportFilterSet):
         widget=forms.RadioSelect,
     )
 
+    clicks = django_filters.ChoiceFilter(
+        label='Clicks',
+        method='filter_clicks',
+        choices=[('none', f'Short links with no clicks in {RECENT_DAYS} days')],
+        empty_label='All',
+        widget=forms.RadioSelect,
+    )
+
+    def filter_clicks(self, queryset, name, value):
+        return queryset.filter(SHORT_LINKS).exclude(Exists(recent_clicks()))
+
     def filter_prefix(self, queryset, name, value):
         if value == 'other':
-            short_links = Q()
-            for prefix in SHORT_LINK_PREFIXES:
-                short_links |= Q(old_path__startswith=prefix)
-            return queryset.exclude(short_links)
+            return queryset.exclude(SHORT_LINKS)
         return queryset.filter(old_path__startswith=value)
 
     def filter_case_variants(self, queryset, name, value):
@@ -50,4 +60,4 @@ class RedirectFilterSet(RedirectsReportFilterSet):
         return queryset.annotate(path_lower=Lower('old_path')).filter(path_lower__in=variants)
 
     class Meta(RedirectsReportFilterSet.Meta):
-        fields = ['prefix', 'is_permanent', 'created_at', 'case_variants', 'site']
+        fields = ['prefix', 'is_permanent', 'created_at', 'clicks', 'case_variants', 'site']
