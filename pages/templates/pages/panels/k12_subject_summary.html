@@ -1,0 +1,27 @@
+{% with subject=self.instance.k12_subject %}
+{% if subject %}
+    {% with book_count=subject.listed_books.count %}
+    <div class="help-block {% if book_count %}help-info{% else %}help-warning{% endif %}">
+        <p>
+            This page shows the intro text, image and category from
+            <a href="{% url 'wagtailsnippets_snippets_k12subject:edit' subject.pk %}">{{ subject.name }}</a>.
+            {% if book_count %}
+                It lists the {{ book_count }} book{{ book_count|pluralize }} tagged with that K12 subject,
+                and the K12 resources on {{ book_count|pluralize:"that book,those books" }}.
+            {% else %}
+                No books are tagged with that K12 subject, so the page lists no books or resources.
+                To add one, open the book and add {{ subject.name }} under "K12 Subjects".
+            {% endif %}
+        </p>
+        <p>If you pick a different subject, save the page to update this message.</p>
+    </div>
+    {% endwith %}
+{% else %}
+    <div class="help-block help-warning">
+        <p>
+            No K12 subject is saved on this page, so it shows no intro text, image, books or resources.
+            Pick one above. You need one to publish.
+        </p>
+    </div>
+{% endif %}
+{% endwith %}

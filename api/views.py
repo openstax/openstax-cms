@@ -8,6 +8,7 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from rest_framework.decorators import parser_classes
 from rest_framework.parsers import JSONParser
+from salesforce import form_test
 from salesforce.models import Adopter, School, MapBoxDataset
 from errata.models import ERRATA_RESOURCES
 from global_settings.models import EmergencyMessaging, Footer, GiveToday
@@ -58,6 +59,7 @@ def footer(request):
         'facebook_link': footer.facebook_link,
         'twitter_link': footer.twitter_link,
         'linkedin_link': footer.linkedin_link,
+        'social_links': footer.social_links_json(),
     })
 
 
@@ -188,6 +190,7 @@ def give_today(request):
     return JsonResponse({
         'give_link_text': give_today.give_link_text,
         'give_link': give_today.give_link,
+        'default_give_link': give_today.default_give_link,
         'start': give_today.start,
         'expires': give_today.expires,
         'menu_start': give_today.menu_start,
@@ -196,6 +199,7 @@ def give_today(request):
 
 
 def webview_settings(request):
-    data = list(WebviewSettings.objects.values('name', 'value'))
-    return JsonResponse({"settings": data})
+    data = dict(WebviewSettings.objects.values_list('name', 'value'))
+    data.update(form_test.receiver_urls(form_test.WEBVIEW_SETTINGS))
+    return JsonResponse({"settings": [{'name': name, 'value': value} for name, value in data.items()]})
 

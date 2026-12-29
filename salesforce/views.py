@@ -1,4 +1,4 @@
-from rest_framework import viewsets, filters
+from rest_framework import filters, mixins, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.http import JsonResponse, Http404
@@ -19,7 +19,7 @@ class SchoolViewSet(viewsets.ReadOnlyModelViewSet):
 
 
 class PartnerViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = Partner.objects.filter(visible_on_website=True)
+    queryset = Partner.objects.on_website()
     serializer_class = PartnerSerializer
 
 
@@ -28,7 +28,7 @@ class SalesforceFormsViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = SalesforceFormsSerializer
 
 
-class ResourceDownloadViewSet(viewsets.ModelViewSet):
+class ResourceDownloadViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):
     queryset = ResourceDownload.objects.all()
     serializer_class = ResourceDownloadSerializer
 

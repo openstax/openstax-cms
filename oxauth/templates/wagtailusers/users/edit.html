@@ -1,0 +1,12 @@
+{% extends "wagtailusers/users/edit.html" %}
+{% load oxauth_tags wagtailadmin_tags %}
+
+{% block form_content %}
+    {% accounts_user_roles_notice object %}
+    {{ block.super }}
+{% endblock %}
+
+{% block extra_fields %}
+    {{ block.super }}
+    <li>{% formattedfield form.accounts_uuid %}</li>
+{% endblock %}

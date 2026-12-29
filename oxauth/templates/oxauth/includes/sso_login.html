@@ -1,0 +1,12 @@
+{% load oxauth_tags %}
+{% sso_login_enabled as sso_enabled %}
+{% if sso_enabled %}
+    {% sso_help_url as help_url %}
+    <p>
+        <a class="button" href="{% url 'oxauth_login' %}{% if next %}?next={{ next|urlencode }}{% endif %}">Log in with your OpenStax account</a>
+    </p>
+    {% if help_url %}
+        <p><a href="{{ help_url }}">How do I log in with my OpenStax account?</a></p>
+    {% endif %}
+    <p>Or sign in with your CMS username and password:</p>
+{% endif %}

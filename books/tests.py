@@ -326,6 +326,21 @@ class BookTests(WagtailPageTestCase):
         values2 = [c[0] for c in form2.fields['salesforce_name'].choices]
         self.assertIn('Legacy Drifted Name', values2)
 
+    def test_book_editor_has_autosave_disabled(self):
+        # Re-enabling duplicates subject/resource rows; see WAGTAIL_AUTOSAVE_INTERVAL in settings.
+        root_page = Page.objects.get(title="Root")
+        book = Book(title="Draft Book", slug="draft-book", description="Test Book",
+                    cover=self.test_doc, title_image=self.test_doc,
+                    publish_date=datetime.date.today(), locale=root_page.locale, live=False)
+        self.book_index.add_child(instance=book)
+        self.login()
+
+        response = self.client.get(f'/admin/pages/{book.id}/edit/')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'subjectbooks_ptr')
+        self.assertNotContains(response, 'data-w-autosave-interval-value')
+
     def test_book_uuid_is_canonical_and_syncs_cnx_id(self):
         with vcr.use_cassette('fixtures/vcr_cassettes/books_univ_physics.yaml'):
             book_index = BookIndex.objects.all()[0]

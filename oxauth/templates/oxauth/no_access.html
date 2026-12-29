@@ -1,0 +1,10 @@
+{% extends "oxauth/message.html" %}
+{% block page_title %}No CMS access yet{% endblock %}
+{% block heading %}You don't have CMS access yet{% endblock %}
+{% block message %}
+    <p>Your OpenStax account{% if display_name %} ({{ display_name }}){% endif %} doesn't have access to the CMS yet.</p>
+    <p>Ask a CMS admin to add the "OpenStax CMS" app to your account in OpenStax Accounts, with the role that matches your work.</p>
+    {% if unmatched_roles %}
+        <p>Your account has these CMS roles, but the CMS doesn't recognize them: {{ unmatched_roles|join:", " }}. A CMS admin can fix the role names.</p>
+    {% endif %}
+{% endblock %}
