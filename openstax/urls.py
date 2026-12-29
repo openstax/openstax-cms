@@ -20,6 +20,7 @@ from api import urls as api_urls
 from global_settings.views import throw_error, sitemap
 
 from pages.views import HeadlessUserbarView
+from redirects.api import redirect_lookup
 
 admin.site.site_header = 'OpenStax'
 admin.site.login_template = 'oxauth/admin_login.html'
@@ -70,6 +71,7 @@ urlpatterns = [
     path('apps/cms/api/webinars/', include('webinars.urls')),
     path('apps/cms/api/donations/', include('donations.urls')),
     path('apps/cms/api/oxmenus/', include('oxmenus.urls')),
+    path('apps/cms/api/redirects/', redirect_lookup, name='redirect_lookup'),
 
     # route everything to /api/spike also...
     path('apps/cms/api/spike/', include(wagtail_urls)),

@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 # Every API prefix a page publish can change. Kept constant so the throttle
 # below only needs a dirty flag, not a queue of paths.
-PAGE_PUBLISH_PATHS = ['v2/pages', 'spike', 'general', 'books/resources']
+PAGE_PUBLISH_PATHS = ['v2/pages', 'spike', 'general', 'books/resources', 'redirects']
 
 # Publishes closer together than this share one invalidation. Repeated
 # invalidations of hot paths stampede the origin (each one empties the

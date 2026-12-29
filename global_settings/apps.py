@@ -14,6 +14,7 @@ class GlobalSettingsConfig(AppConfig):
         import snippets.signals
         import salesforce.signals
         import oxmenus.signals
+        import redirects.signals
 
         # Register cross-cutting system checks (keeps settings/base.py declarative).
         import global_settings.checks  # noqa: F401
