@@ -212,7 +212,6 @@ class UpdateSchoolsCommandTest(TestCase):
         self.salesforce = self.start_patch(module + 'Salesforce')
         self.salesforce.return_value.__exit__.return_value = False
         self.sf = self.salesforce.return_value.__enter__.return_value
-        self.invalidate_schools = self.start_patch(module + 'invalidate_cloudfront_caches')
         self.invalidate_pages = self.start_patch(module + 'request_page_invalidation')
 
     def start_patch(self, target):
@@ -262,9 +261,8 @@ class UpdateSchoolsCommandTest(TestCase):
 
         self.assertEqual(list(School.objects.values_list('salesforce_id', flat=True)), ['001home'])
 
-    def test_every_sync_clears_the_school_and_page_caches(self):
+    def test_every_sync_clears_the_page_cache(self):
         self.sync_recent()
-        self.invalidate_schools.assert_called_once_with('salesforce/schools')
         self.invalidate_pages.assert_called_once_with()
 
     def test_salesforce_failure_changes_nothing(self):
