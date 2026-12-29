@@ -51,6 +51,10 @@ class RedirectLookupTests(TestCase):
         Redirect.add_redirect('/survey', 'https://example.com/form')
         self.assertMovedTo('/survey', 'https://example.com/form')
 
+    def test_same_path_on_another_site_is_not_a_loop(self):
+        Redirect.add_redirect('/survey', 'https://example.com/survey')
+        self.assertMovedTo('/survey', 'https://example.com/survey')
+
     def test_non_ascii_path(self):
         Redirect.add_redirect('/szkół', 'https://example.com/')
         self.assertMovedTo('/szkół', 'https://example.com/')
@@ -58,7 +62,8 @@ class RedirectLookupTests(TestCase):
 
     def test_no_answer(self):
         Redirect.add_redirect('/loop', '/loop/')
-        for path in ('/unknown', '/loop', '', 'survey', '/nul\0'):
+        Redirect.add_redirect('/full-loop', 'http://testserver/full-loop')
+        for path in ('/unknown', '/loop', '/full-loop', '', 'survey', '/nul\0'):
             with self.subTest(path=path):
                 self.assertEqual(self.lookup(path).status_code, 404)
 
@@ -81,3 +86,10 @@ class RedirectInvalidationTests(TestCase):
             with self.captureOnCommitCallbacks(execute=True):
                 redirect.delete()
             self.assertEqual(invalidate.call_count, 2)
+
+    def test_unpublishing_a_page_clears_the_cache(self):
+        home = Site.objects.get(is_default_site=True).root_page
+        page = home.add_child(instance=GeneralPage(title='Target', slug='target', body=[]))
+        with patch(INVALIDATE) as invalidate, self.captureOnCommitCallbacks(execute=True):
+            page.unpublish()
+        invalidate.assert_called_once_with()

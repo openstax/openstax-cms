@@ -1,11 +1,13 @@
+import os
+import subprocess
+import sys
 from datetime import datetime, timezone
 
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from wagtail.contrib.redirects.models import Redirect
-
-from openstax.warmup import warm_up
 
 
 class RedirectListTests(TestCase):
@@ -62,6 +64,18 @@ class RedirectListTests(TestCase):
 
 
 class WarmUpTests(SimpleTestCase):
-    def test_runs_without_the_database(self):
-        # SimpleTestCase raises on any query.
-        warm_up()
+    def test_wsgi_import_does_not_touch_the_database(self):
+        # A new process, because this one has already loaded hooks and URLs.
+        script = (
+            'from django.db.backends.base.base import BaseDatabaseWrapper\n'
+            'def refuse(self):\n'
+            '    raise SystemExit("connected to the database")\n'
+            'BaseDatabaseWrapper.connect = refuse\n'
+            'import openstax.wsgi\n'
+        )
+        result = subprocess.run(
+            [sys.executable, '-c', script],
+            cwd=settings.BASE_DIR, capture_output=True, text=True, timeout=120,
+            env={**os.environ, 'DJANGO_SETTINGS_MODULE': 'openstax.settings.test'},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)

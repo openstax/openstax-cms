@@ -160,8 +160,8 @@ every visitor. For other paths, crawlers reach Django and browsers get os-webvie
 os-webview asks `GET /apps/cms/api/redirects/?path=/old-page` before it shows a
 not-found page, which is how the redirects Wagtail creates on a slug change reach
 visitors. The answer is `{"location": ...}`, or a 404 when there is no redirect.
-CloudFront keeps a 200 for a year, so saving or deleting a redirect and publishing a
-page both invalidate this path.
+CloudFront keeps a 200 for a year, so saving or deleting a redirect and publishing or
+unpublishing a page all invalidate this path.
 
 ## Process Warm-up
 
