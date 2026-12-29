@@ -528,7 +528,8 @@ class SitemapDocumentTest(TestCase):
         adoption = [b for b in url_blocks if '/adoption</loc>' in b]
         self.assertEqual(len(adoption), 1)
         self.assertIn(
-            self.headings.last_published_at.strftime('%Y-%m-%d'), adoption[0])
+            timezone.localtime(self.headings.last_published_at).strftime('%Y-%m-%d'),
+            adoption[0])
 
     def test_static_routes_get_no_invented_date(self):
         """/adopters copy lives in this repo, not in the CMS, so there is no

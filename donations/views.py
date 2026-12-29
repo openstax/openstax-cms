@@ -9,6 +9,8 @@ from django.db.models import Q
 from django.utils import timezone
 from django.http import JsonResponse
 
+from shared.analytics import browser_ids, capture as posthog_capture
+
 # The thank-you note form lets people attach a photo or video. The extension
 # decides what is accepted, not the content type the browser reports (HEIC often
 # arrives as application/octet-stream), and it also decides what type the file
@@ -71,6 +73,15 @@ class ThankYouNoteViewSet(viewsets.ModelViewSet):
                                               source=request.data.get('source', ''),
                                               account_uuid=request.data.get('account_uuid') or None,
                                               attachment=attachment)
+
+        # PostHog action 259398 (formerly fed by GTM Tag 2) matches this exact name;
+        # any other spelling drops these notes off the dashboard tile silently.
+        posthog_capture(
+            'thankyou_note_submitted',
+            account_uuid=ty_note.account_uuid,
+            browser=browser_ids(request),
+            properties={'form_type': 'donation_thank_you'},
+        )
 
         return JsonResponse(status=201, data=ThankYouNoteSerializer(ty_note).data)
 

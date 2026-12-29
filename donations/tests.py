@@ -16,6 +16,8 @@ from donations.admin import ThankYouNoteAdmin
 from donations.models import DonationPopup, DonationLink, ThankYouNote, Fundraiser, SiteBanner
 from donations.serializers import DonationPopupSerializer, DonationLinkSerializer, FundraiserSerializer
 
+from shared.test_utilities import capture_with_real_client
+
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -578,47 +580,67 @@ class SiteBannerTest(APITestCase, TestCase):
 
 
 class ThankYouNotePostHogTest(APITestCase, TestCase):
-    @mock.patch('donations.signals.posthog_capture')
-    def test_thank_you_note_post_fires_posthog_event(self, mock_capture):
+    URL = '/apps/cms/api/donations/thankyounote/'
+    SESSION = '0192d1c5-7c5e-7a3b-9a41-0d2c3e4f5a6b'
+
+    def _data(self, **extra):
         data = {
             "thank_you_note": "Thanks OpenStax!",
             "last_name": "Drew",
             "first_name": "Jessica",
             "school": "Rice University",
-            "consent_to_share_or_contact": "True",
-            "contact_email_address": "jess@example.com",
             "source": "PDF download",
         }
-        response = self.client.post(
-            '/apps/cms/api/donations/thankyounote/', data, format='json'
-        )
+        data.update(extra)
+        return data
+
+    @mock.patch('donations.views.posthog_capture')
+    def test_post_captures_once_with_properties(self, mock_capture):
+        response = self.client.post(self.URL, self._data(), format='json')
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         mock_capture.assert_called_once()
-        self.assertEqual(mock_capture.call_args.args[0], 'thankyou_note_submitted')
-        self.assertEqual(
-            mock_capture.call_args.kwargs['properties']['form_type'],
-            'donation_thank_you',
-        )
-        self.assertIsNone(mock_capture.call_args.kwargs['distinct_id'])
+        self.assertEqual(mock_capture.call_args.args, ('thankyou_note_submitted',))
+        kwargs = mock_capture.call_args.kwargs
+        self.assertEqual(kwargs['properties'], {'form_type': 'donation_thank_you'})
+        self.assertIsNone(kwargs['account_uuid'])
+        self.assertEqual(kwargs['browser'], {})
 
-    @mock.patch('donations.signals.posthog_capture')
-    def test_posthog_event_identifies_signed_in_submitter(self, mock_capture):
+    @mock.patch('donations.views.posthog_capture')
+    def test_signed_in_submitter_is_passed_as_account_uuid(self, mock_capture):
         account_uuid = "11111111-1111-1111-1111-111111111111"
-        data = {
-            "thank_you_note": "Thanks OpenStax!",
-            "last_name": "Reed",
-            "first_name": "Robin",
-            "school": "Rice University",
-            "source": "PDF download",
-            "account_uuid": account_uuid,
-        }
         response = self.client.post(
-            '/apps/cms/api/donations/thankyounote/', data, format='json'
-        )
+            self.URL, self._data(account_uuid=account_uuid), format='json')
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(
-            str(mock_capture.call_args.kwargs['distinct_id']), account_uuid
-        )
+        self.assertEqual(str(mock_capture.call_args.kwargs['account_uuid']), account_uuid)
+
+    @mock.patch('donations.views.posthog_capture')
+    def test_browser_fields_are_passed_through(self, mock_capture):
+        self.client.post(self.URL, self._data(
+            posthog_distinct_id='anon-1', posthog_session_id=self.SESSION,
+            page_path='/give/thank-you'), format='json')
+        self.assertEqual(mock_capture.call_args.kwargs['browser'], {
+            'distinct_id': 'anon-1', 'session_id': self.SESSION,
+            'page_path': '/give/thank-you',
+        })
+
+    @mock.patch('donations.views.posthog_capture')
+    def test_no_capture_when_note_is_rejected(self, mock_capture):
+        response = self.client.post(self.URL, self._data(thank_you_note=' '), format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        mock_capture.assert_not_called()
+
+    @override_settings(POSTHOG_API_KEY='phc_test', ENVIRONMENT='test')
+    def test_event_reaches_the_sdk_with_the_expected_shape(self):
+        events = capture_with_real_client(self)
+        self.client.post(self.URL, self._data(
+            posthog_session_id=self.SESSION, page_path='/give/thank-you'), format='json')
+        self.assertEqual(len(events), 1)
+        event = events[0]
+        self.assertEqual(event['event'], 'thankyou_note_submitted')
+        self.assertEqual(event['properties']['$session_id'], self.SESSION)
+        self.assertEqual(event['properties']['page_path'], '/give/thank-you')
+        self.assertEqual(event['properties']['source'], 'server')
+        self.assertEqual(event['properties']['environment'], 'test')
 
 
 class ThankYouNoteFieldFallbackTest(APITestCase, TestCase):

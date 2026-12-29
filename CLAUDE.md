@@ -6,10 +6,10 @@ OpenStax CMS is a content management system built with **Wagtail CMS** on top of
 
 ## Technology Stack
 
-- **Framework**: Django 5.2
-- **CMS**: Wagtail 7.4 (LTS)
-- **Database**: PostgreSQL (≥ 13) or SQLite
-- **Language**: Python ≥ 3.11 (project virtualenv runs 3.14)
+- **Framework**: Django 6.1
+- **CMS**: Wagtail 8.1
+- **Database**: PostgreSQL (≥ 15) or SQLite
+- **Language**: Python ≥ 3.12 (project virtualenv runs 3.14)
 
 ## Local Environment (IMPORTANT)
 
@@ -71,8 +71,8 @@ openstax-cms/
 
 ### Prerequisites
 
-- Python ≥ 3.11
-- PostgreSQL ≥ 13 (or use SQLite for development)
+- Python ≥ 3.12
+- PostgreSQL ≥ 15 (or use SQLite for development)
 - pip (Python package manager)
 
 ### Installation Steps
@@ -128,11 +128,27 @@ When you modify model fields in `pages/models/` or other model files:
 - **api_fields**: Define fields exposed via API
 - **StreamFields**: Flexible content blocks (see `custom_blocks.py`)
 
+**Autosave is off** (`WAGTAIL_AUTOSAVE_INTERVAL = 0`). Several InlinePanel child
+models use multi-table inheritance (e.g. `BookSubjects` → `SubjectBooks`), so their
+key field is `<parent>_ptr`, not `id`. Wagtail's autosave writes new row keys back
+to `<prefix>-id`, misses, and every autosave re-inserts the new rows on unpublished
+pages. Don't re-enable until Wagtail handles non-`id` keys (upstream issue 14568).
+
 ## API
 
 API endpoints documented at: https://github.com/openstax/openstax-cms/wiki/API-Endpoints
 
 Postman collection: https://www.postman.com/openstax/workspace/cms/overview
+
+**The API is public.** The default permission is `AllowAny`, so anyone can call every
+method a view supports and read every field it returns. List serializer fields by name
+(`fields = '__all__'` publishes new model fields on its own) and give a view only the
+methods its callers use. `PartnerSerializer` leaves out the Salesforce IDs, partner
+status, lead sharing and equity rating that `update_partners` syncs for the admin.
+The partners page filter menu comes from the registry in `salesforce/partner_filters.py`,
+whose docstring lists every place a new partner field has to be added.
+Errata text is stored as typed and escaped by `ErrataSerializer` on the way out,
+because the site renders it as raw HTML.
 
 ## Headless Authoring & Draft-Save API
 
@@ -161,7 +177,7 @@ publishes** (a human reviews and publishes in the Wagtail admin).
   AI-authoring spec and the in-CMS MCP server plan (`django-mcp-server` +
   `django-oauth-toolkit` + DCR) live there.
 
-Wagtail 7.4 note: prefer **deferred validation** for draft saves (required-field
+Prefer **deferred validation** for draft saves (required-field
 checks happen at publish time) and `ImageRenditionField` for headless images.
 
 ## AI Authoring Assists (`ai_assist/`)
@@ -220,6 +236,21 @@ editing `TableBlock`'s sub-blocks drifts every StreamField that nests it
 (`news.PressIndex.faqs`, `pages.RootPage.body`, …). These are state-only, no
 schema change — but CI runs `makemigrations --check`, so generate them.
 
+## K12 Subject Pages
+
+Two models are named `K12Subject`: the page (`pages`) and the snippet (`snippets`).
+The page's `k12_subject` field links to the snippet, which supplies the intro text,
+image and category. `K12Subject.listed_books()` on the snippet decides which books
+the page lists. Titles and names can change without breaking the link.
+
+- The field is required to publish but nullable, and the API returns empty values
+  when it is blank.
+- It is `SET_NULL` because modelcluster raises when it restores a draft whose
+  `PROTECT` target is gone. The `before_delete_snippet` hook in
+  `snippets/wagtail_hooks.py` blocks deleting a subject that a page or its
+  latest draft uses.
+- It can't be called `subject`: `pages.Subject` already puts that name on `Page`.
+
 ## Home Page Workflow (Promote to Home)
 
 The `RootPage` (site root, serves `/`) never moves between environments — it was
@@ -237,6 +268,102 @@ Service: `pages/promote_home.py` (`promote_to_home(flex_page, user)`); view/hook
 `pages/views_promote.py`, `pages/wagtail_hooks.py`. Rollback = revision revert.
 Note: `RootPage.max_count = 1` is dead code (MTI — `RootPage.objects.count()`
 includes FlexPages), left in place deliberately.
+
+## Admin Login with OpenStax Accounts (`oxauth/`)
+
+Off unless `ACCOUNTS_SSO_LOGIN=True`. When on, the Wagtail login page shows a
+"Log in with your OpenStax account" button above the password form. The password
+form stays until everyone has switched; a later PR removes it.
+
+- **Identity** comes from decrypting the Accounts SSO cookie (`SSO_COOKIE_NAME`,
+  `SSO_SIGNATURE_PUBLIC_KEY`, `SSO_ENCRYPTION_PRIVATE_KEY`, all per environment)
+  with `openstax_accounts.functions.decrypt_cookie`. The cookie holds only
+  `name` and `uuid`.
+- **Roles** come from `GET {ACCOUNTS_URL}/api/user`, called server-side with only
+  the SSO cookie forwarded (the same pattern as Assignments). The roles on the
+  `ACCOUNTS_CMS_APP_NAME` application ("OpenStax CMS") are set by Accounts admins
+  under "Apps & access".
+- **Role mapping:** `admin` makes a superuser, `staff` sets `is_staff` (Django
+  admin: Errata, Partners), and any other role names a Wagtail group,
+  case-insensitive. Login and the middleware recheck (every
+  `ACCOUNTS_ROLE_RECHECK_SECONDS`) overwrite the user's groups and both flags,
+  and remove any direct `wagtailadmin.access_admin` permission (the 2022 login
+  granted it to admins), so only roles let someone in. A `staff`-only user lands
+  in the Django admin, whose login page also shows the Accounts button.
+- **Admin notices:** with the flag on, the Wagtail user create/edit pages and
+  the group pages say that roles and group membership come from Accounts and link
+  to the user's Accounts record (`oxauth/templates/wagtailusers/`,
+  `oxauth_tags`). Group permissions are still edited in the CMS; renaming a group
+  drops its members until the Accounts role is renamed to match.
+- **Linking users:** `OpenStaxUserProfile` (uuid), then exactly one active user
+  with a matching verified email, then a new user with an unusable password.
+  The API sends that flag as `is_verified` (Accounts' `ContactInfoRepresenter`
+  renames `verified`); reading `verified` matches no one and every first login
+  makes a new user. The uuid is unique; a concurrent first login that loses
+  the race returns the user the winner linked.
+  Never match by name: the 2022 version matched on display name, which merges
+  two people with the same name into one user.
+- **Manual links:** superusers can set "OpenStax Accounts UUID" on the Wagtail
+  user edit page to link someone before their first login (when their emails
+  differ) or to move a link off an accidental duplicate user. The form checks the
+  uuid against Accounts (`uuid:` search, which ignores the searchable flag that
+  limits `email:` searches to opted-in addresses). It needs a custom user
+  viewset, so `INSTALLED_APPS` lists `oxauth.wagtail_users.WagtailUsersConfig`
+  instead of `wagtail.users`. Unlinking ends that person's Accounts session at
+  the next recheck.
+- `AccountsSessionMiddleware` acts only on sessions logged in through
+  `oxauth.backends.AccountsBackend`. It logs the user out when the cookie goes
+  away or changes uuid, or when a recheck finds no access. If Accounts is down
+  it keeps the session.
+- The app keeps the name `oxauth` so its existing table and migrations
+  (0001-0002, deployed in 2022) carry over. Don't rename it.
+- `manage.py accounts_sso_report` (read-only) writes a CSV of active CMS users
+  with their Accounts match and the roles they still need. Run it before
+  turning the flag on in an environment.
+
+## School Sync
+
+`update_schools` copies Salesforce accounts (industry HE or K12, plus "Find Me A
+Home") into `salesforce.School`. It runs two ways:
+
+- **Daily, `--days=3`:** only accounts changed or deleted in the last 3 days. The
+  query includes deleted accounts, so a school merged into another in Salesforce is
+  removed here too. A missed run is caught by the next one within 3 days.
+- **Monthly, on the 8th:** every school, then the Mapbox upload. This also catches
+  anything the daily run missed.
+
+`sync_thank_you_notes` matches notes to these rows by name. It can follow a merged
+account only while the old one is in Salesforce's recycle bin (15 days), so the
+school list has to stay fresher than that.
+
+## Server-side PostHog Events
+
+`errata_submitted` and `thankyou_note_submitted` are captured in the API views
+(`ErrataView.perform_create`, `ThankYouNoteViewSet.post`), not in signals, so admin
+edits and imports send nothing. Both go through `shared/analytics.py`. It does
+nothing unless `POSTHOG_API_KEY` is set.
+
+The browser posts `posthog_distinct_id`, `posthog_session_id` and `page_path` as
+form fields. CloudFront strips cookies and headers on `/apps/cms/api/*`, so the body
+is the only way they arrive. They are untrusted: `browser_ids(request)` validates
+them and drops bad values. Identity is the account UUID, else the browser ID, else
+the SDK's personless ID. The frontend must not also send these two events.
+
+## Form test receiver
+
+The website learns where to post its renewal, adoption, interest, partner info and gated
+content forms from `salesforce/forms/` and `webview-settings/`, and every environment's
+database holds the same live Pardot addresses. The contact form posts to a live Zapier address
+in osweb's code unless `webview-settings/` has a `contactEndpoint`, which only the receiver adds.
+
+Where `FORM_TEST_RECEIVER` is on (`local` and `dev`), both endpoints publish
+`salesforce/form-test/<form>/` instead, whatever is saved (`salesforce/form_test.py`). It
+records the post, sends nothing on, and redirects to `success_location` like Pardot. Read
+submissions in the Django admin under "Form test submissions"; the newest 500 are kept.
+
+- A new form needs an entry in `WEBVIEW_SETTINGS` or `SALESFORCE_FORMS` there, or dev will send it live.
+- Staging still posts to live Pardot and Zapier, so use clearly labeled test data there.
+- The receiver can't catch a field that Pardot or Salesforce would reject.
 
 ## Additional Documentation
 

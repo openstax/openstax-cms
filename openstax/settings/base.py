@@ -183,6 +183,7 @@ MIDDLEWARE = [
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'oxauth.middleware.AccountsSessionMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'wagtail.contrib.redirects.middleware.RedirectMiddleware',
@@ -190,6 +191,7 @@ MIDDLEWARE = [
 
 AUTHENTICATION_BACKENDS = (
     'django.contrib.auth.backends.ModelBackend',
+    'oxauth.backends.AccountsBackend',
 )
 
 TEMPLATES = [
@@ -269,7 +271,7 @@ INSTALLED_APPS = [
     'wagtail.admin',
     'wagtail.documents',
     'wagtail.snippets',
-    'wagtail.users',
+    'oxauth.wagtail_users.WagtailUsersConfig',
     'wagtail.images',
     'wagtail.embeds',
     'wagtail.search',
@@ -477,6 +479,7 @@ CRONJOBS = [
     # ('0 2 * * *', 'django.core.management.call_command', ['delete_resource_downloads']),
     ('0 6 * * *', 'django.core.management.call_command', ['update_resource_downloads']),
     ('0 0 8 * *', 'django.core.management.call_command', ['update_schools_and_mapbox']),
+    ('15 6 * * *', 'django.core.management.call_command', ['update_schools', '--days=3']),
     ('0 10 * * *', 'django.core.management.call_command', ['update_partners']),
     ('0 11 * * *', 'django.core.management.call_command', ['sync_thank_you_notes']),
     ('*/5 * * * *', 'django.core.management.call_command', ['flush_cloudfront_invalidations']),
@@ -502,6 +505,16 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.AllowAny',
     ),
+    # CloudFront and the load balancer each append an address to
+    # X-Forwarded-For, so the client is second from the end. Anything before
+    # that is whatever the client sent.
+    'NUM_PROXIES': 2,
+    'DEFAULT_THROTTLE_RATES': {
+        # Per-IP cap on anonymous errata submissions (ErrataSubmitThrottle).
+        # Shared across workers only when a shared cache backend is configured;
+        # with the default local-memory cache the limit is per process.
+        'errata_submit': os.environ.get('ERRATA_SUBMIT_THROTTLE_RATE', '15/hour'),
+    },
 }
 
 ###########
@@ -589,6 +602,10 @@ HOST_LINK = os.getenv('HOST_LINK', BASE_URL)
 if DEBUG:
     HOST_LINK = 'http://localhost:8000'
 
+# Send the website's Salesforce and Pardot forms to salesforce.form_test, which only records them.
+# Every environment is configured with the same live Pardot addresses.
+FORM_TEST_RECEIVER = ENVIRONMENT in ('local', 'dev')
+
 MAPBOX_TOKEN = os.getenv('MAPBOX_TOKEN', 'sdk-replaceme')  # should be the sk from mapbox
 
 #####################
@@ -615,6 +632,12 @@ SIGNATURE_PUBLIC_KEY = os.getenv('SSO_SIGNATURE_PUBLIC_KEY',
                                  -----END PUBLIC KEY-----")
 ENCRYPTION_PRIVATE_KEY = os.getenv('SSO_ENCRYPTION_PRIVATE_KEY', "c6d9b8683fddce8f2a39ac0565cf18ee")
 
+# Wagtail admin login with an OpenStax Accounts session (see oxauth/)
+ACCOUNTS_SSO_LOGIN = os.getenv('ACCOUNTS_SSO_LOGIN') == 'True'
+ACCOUNTS_CMS_APP_NAME = os.getenv('ACCOUNTS_CMS_APP_NAME', 'OpenStax CMS')
+ACCOUNTS_ROLE_RECHECK_SECONDS = int(os.getenv('ACCOUNTS_ROLE_RECHECK_SECONDS', '600'))
+ACCOUNTS_SSO_HELP_URL = os.getenv('ACCOUNTS_SSO_HELP_URL', '')
+
 ###########
 # Wagtail #
 ###########
@@ -628,6 +651,9 @@ WAGTAIL_GRAVATAR_PROVIDER_URL = '//www.gravatar.com/avatar'
 WAGTAILADMIN_EXTERNAL_LINK_CONVERSION = 'exact'
 WAGTAIL_REDIRECTS_FILE_STORAGE = 'cache'
 WAGTAILFORMS_HELP_TEXT_ALLOW_HTML = True
+# Autosave duplicates new InlinePanel rows on unpublished pages when the child model uses
+# multi-table inheritance (Book subjects/resources): Wagtail sends back `<prefix>-id`, but our key field is `<parent>_ptr`.
+WAGTAIL_AUTOSAVE_INTERVAL = 0
 
 WAGTAILSEARCH_BACKENDS = {
     'default': {

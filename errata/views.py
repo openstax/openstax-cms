@@ -3,10 +3,12 @@ from django.http import HttpResponse
 from rest_framework.renderers import JSONRenderer
 from rest_framework.viewsets import ModelViewSet
 from rest_framework.filters import OrderingFilter
+from rest_framework.throttling import AnonRateThrottle
 from django_filters.rest_framework import DjangoFilterBackend, FilterSet, MultipleChoiceFilter
 from django.shortcuts import render, redirect
 from .models import Errata, ERRATA_STATUS
 from .serializers import ErrataSerializer
+from shared.analytics import browser_ids, capture as posthog_capture
 from wagtail.admin.viewsets.model import ModelViewSet as WagtailModelViewSet
 
 
@@ -31,6 +33,13 @@ class ErrataFilter(FilterSet):
         fields = ['book_title', 'book_id', 'archived', 'is_assessment_errata', 'is_assessment_errata__not', 'status__not']
 
 
+class ErrataSubmitThrottle(AnonRateThrottle):
+    # Caps anonymous submissions per IP. Token-authenticated callers
+    # (get_cache_key returns None for them) are not throttled, so internal
+    # integrations posting with a token are unaffected.
+    scope = 'errata_submit'
+
+
 class ErrataView(ModelViewSet):
     queryset = Errata.objects.prefetch_related("book")
     serializer_class = ErrataSerializer
@@ -38,6 +47,26 @@ class ErrataView(ModelViewSet):
     filter_backends = (DjangoFilterBackend, OrderingFilter)
     filterset_class = ErrataFilter
     ordering_fields = ('id', 'resolution_date', 'created', 'modified', )
+
+    def get_throttles(self):
+        # Only throttle submissions; public reads of the errata list stay open.
+        if self.request.method == 'POST':
+            return [ErrataSubmitThrottle()]
+        return super().get_throttles()
+
+    def perform_create(self, serializer):
+        errata = serializer.save()
+        submitter = errata.submitter
+        posthog_capture(
+            'errata_submitted',
+            account_uuid=submitter.get('uuid') if submitter else None,
+            browser=browser_ids(self.request),
+            properties={
+                'form_type': 'errata',
+                'book': errata.book.title,
+                'error_type': errata.error_type,
+            },
+        )
 
 class ErrataModelViewSet(WagtailModelViewSet):
     queryset = Errata.objects.prefetch_related("book")
