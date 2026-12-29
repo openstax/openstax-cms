@@ -183,7 +183,7 @@ MIDDLEWARE = [
     'oxauth.middleware.AccountsSessionMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
-    'wagtail.contrib.redirects.middleware.RedirectMiddleware',
+    'redirects.middleware.ShortLinkCacheMiddleware',
 ]
 
 AUTHENTICATION_BACKENDS = (

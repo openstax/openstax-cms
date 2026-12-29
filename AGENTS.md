@@ -163,6 +163,10 @@ visitors. The answer is `{"location": ...}`, or a 404 when there is no redirect.
 CloudFront keeps a 200 for a year, so saving or deleting a redirect and publishing or
 unpublishing a page all invalidate this path.
 
+`redirects/middleware.py` lets CloudFront keep `/l/` and `/r/` redirects for a year and
+browsers for 5 minutes. The same events invalidate them. Browsers can't be cleared, so
+keep their time short.
+
 ## Process Warm-up
 
 `openstax/wsgi.py` calls `openstax/warmup.py` so a new worker's first request doesn't
