@@ -450,6 +450,17 @@ class ErrataSubmitterIdentityTest(TestCase):
         errata = Errata.objects.get(id=response.data['id'])
         self.assertIsNone(errata.submitted_by_account_id)
 
+    @mock.patch('errata.views.submitter_account_id', return_value=None)
+    def test_body_id_is_ignored_even_when_blocked_or_malformed(self, _cookie):
+        from errata.models import BlockedUser
+        BlockedUser.objects.create(account_id=666, type='Force Block')
+        for body_id in (666, 'not-a-number', -1):
+            with self.subTest(body_id=body_id):
+                response = self._post(submitted_by_account_id=body_id)
+                self.assertEqual(response.status_code, 201)
+                errata = Errata.objects.get(id=response.data['id'])
+                self.assertIsNone(errata.submitted_by_account_id)
+
     @mock.patch('errata.views.submitter_account_id', return_value=555)
     @mock.patch('errata.views.posthog_capture')
     def test_blocked_cookie_user_is_rejected(self, mock_capture, _cookie):
