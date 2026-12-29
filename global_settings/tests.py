@@ -177,9 +177,16 @@ class InvalidateCloudfrontCachesTests(TestCase):
         self.assertIn('/apps/cms/api/v2/pages*', batch['Paths']['Items'])
         self.assertIn('/apps/cms/api/books/resources*', batch['Paths']['Items'])
 
+    def test_page_invalidation_covers_short_links(self):
+        request_page_invalidation()
+        items = self._batch()['Paths']['Items']
+        self.assertIn('/apps/cms/api/redirects*', items)
+        self.assertIn('/l/*', items)
+        self.assertIn('/r/*', items)
+
     def test_no_path_wipes_whole_api(self):
         self.assertTrue(invalidate_cloudfront_caches())
-        self.assertEqual(self._batch()['Paths']['Items'], ['/apps/cms/api/*'])
+        self.assertEqual(self._batch()['Paths']['Items'], ['/apps/cms/api/*', '/l/*', '/r/*'])
 
     def test_caller_reference_unique_per_call(self):
         invalidate_cloudfront_caches('footer')
