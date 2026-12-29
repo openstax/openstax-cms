@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from books.models import BookIndex, Book
 from donations.models import ThankYouNote
-from pages.models import RootPage
+from pages.models import FlexPage, RootPage
 from salesforce.models import SalesforceSettings, MapBoxDataset, Partner, AdoptionOpportunityRecord, SalesforceForms, School, ResourceDownload
 from salesforce.management.commands.update_opportunities import Command as UpdateOpportunitiesCommand
 from salesforce.salesforce import Salesforce as SF
@@ -260,6 +260,63 @@ class UpdateSchoolsCommandTest(TestCase):
         )
 
         self.assertEqual(list(School.objects.values_list('salesforce_id', flat=True)), ['001home'])
+
+    def linked_page(self, school):
+        page = FlexPage(title='District portal', slug='district-portal', school=school)
+        Page.objects.get(title='Root').add_child(instance=page)
+        page.save_revision().publish()
+        return page
+
+    def test_page_linked_to_a_merged_school_moves_to_the_surviving_one(self):
+        merged = School.objects.create(salesforce_id='001merged', name='Merged')
+        page = self.linked_page(merged)
+        self.sf.query.side_effect = [
+            {'records': [{'IsDeleted': True, 'MasterRecordId': '001survivor'}]},
+            {'records': [{'IsDeleted': False, 'MasterRecordId': None}]},
+        ]
+
+        self.sync_recent({'Id': '001merged', 'IsDeleted': True}, {'Id': '001survivor'})
+
+        page = FlexPage.objects.get(pk=page.pk)
+        self.assertEqual(page.school.salesforce_id, '001survivor')
+        self.assertEqual(page.get_latest_revision_as_object().school, page.school)
+
+    def test_draft_only_link_moves_without_changing_the_live_page(self):
+        merged = School.objects.create(salesforce_id='001merged', name='Merged')
+        survivor = School.objects.create(salesforce_id='001survivor', name='Survivor')
+        page = self.linked_page(None)
+        page.school = merged
+        page.save_revision()
+        self.sf.query.side_effect = [
+            {'records': [{'IsDeleted': True, 'MasterRecordId': '001survivor'}]},
+            {'records': [{'IsDeleted': False, 'MasterRecordId': None}]},
+        ]
+
+        self.sync_recent({'Id': '001merged', 'IsDeleted': True})
+
+        page = FlexPage.objects.get(pk=page.pk)
+        self.assertIsNone(page.school)
+        self.assertEqual(page.get_latest_revision_as_object().school, survivor)
+
+    def test_linked_school_with_no_survivor_is_reported(self):
+        capture_message = self.start_patch('salesforce.management.commands.update_schools.capture_message')
+        cases = {
+            'deleted outright': ({'IsDeleted': True}, {'IsDeleted': True, 'MasterRecordId': None}),
+            'no longer a school': ({'Industry': 'Other'}, {'IsDeleted': False, 'MasterRecordId': None}),
+        }
+        for case, (account, lookup) in cases.items():
+            with self.subTest(case):
+                capture_message.reset_mock()
+                page = self.linked_page(School.objects.create(salesforce_id='001gone', name='Gone'))
+                self.sf.query.side_effect = [{'records': [lookup]}]
+
+                self.sync_recent({'Id': '001gone', **account})
+
+                page = FlexPage.objects.get(pk=page.pk)
+                self.assertIsNone(page.school)
+                capture_message.assert_called_once()
+                self.assertIn(str(page.pk), capture_message.call_args.args[0])
+                page.delete()
 
     def test_every_sync_clears_the_page_cache(self):
         self.sync_recent()

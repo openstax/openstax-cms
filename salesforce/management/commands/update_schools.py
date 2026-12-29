@@ -1,8 +1,13 @@
 from django.core.management.base import BaseCommand
+from django.db import transaction
+from django.db.models import Q
+from sentry_sdk import capture_message
+from wagtail.models import Revision
 
 from global_settings.functions import request_page_invalidation
+from pages.models import RootPage
 from salesforce.models import School
-from salesforce.salesforce import Salesforce
+from salesforce.salesforce import Salesforce, surviving_account_id
 
 
 FIELDS = {
@@ -43,6 +48,30 @@ def is_school(account):
         account['Industry'] in ('HE', 'K12') or account['Name'] == 'Find Me A Home')
 
 
+def move_page_links(sf, gone):
+    """Point pages linked to a school that is going away at the school it was merged into."""
+    for school in gone:
+        pages = RootPage.objects.filter(Q(school=school) | Q(latest_revision__content__school=school.pk))
+        page_ids = list(pages.values_list('pk', flat=True))
+        if not page_ids:
+            continue
+
+        survivor_id = surviving_account_id(sf, school.salesforce_id)
+        survivor = survivor_id and School.objects.filter(salesforce_id=survivor_id).exclude(
+            pk__in=[s.pk for s in gone]).order_by('pk').first()
+        if not survivor:
+            capture_message('Pages {} lost their school: {} ({}) is no longer a school in Salesforce'.format(
+                page_ids, school.name, school.salesforce_id))
+            continue
+
+        RootPage.objects.filter(school=school).update(school=survivor)
+        revisions = list(Revision.page_revisions.filter(
+            object_id__in=[str(pk) for pk in page_ids], content__school=school.pk))
+        for revision in revisions:
+            revision.content['school'] = survivor.pk
+        Revision.objects.bulk_update(revisions, ['content'])
+
+
 class Command(BaseCommand):
     help = "update schools from salesforce.com"
 
@@ -68,15 +97,18 @@ class Command(BaseCommand):
                 gone = School.objects.filter(
                     salesforce_id__in=[account['Id'] for account in accounts if not is_school(account)])
 
-        created_schools = 0
-        for sf_school in sf_schools:
-            _, created = update_or_create_school(
-                salesforce_id=sf_school['Id'],
-                defaults={field: sf_school[sf_field] for field, sf_field in FIELDS.items()},
-            )
-            created_schools += created
+            created_schools = 0
+            for sf_school in sf_schools:
+                _, created = update_or_create_school(
+                    salesforce_id=sf_school['Id'],
+                    defaults={field: sf_school[sf_field] for field, sf_field in FIELDS.items()},
+                )
+                created_schools += created
 
-        deleted_schools = gone.delete()[0]
+            gone = list(gone)
+            with transaction.atomic():
+                move_page_links(sf, gone)
+                deleted_schools = School.objects.filter(pk__in=[school.pk for school in gone]).delete()[0]
 
         # Every run clears the page cache, even with no changes: landing pages embed their
         # school's data, and research_agreement_active depends on today's date.
