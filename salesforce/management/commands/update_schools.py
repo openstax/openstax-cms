@@ -1,3 +1,5 @@
+from collections import defaultdict
+
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.db.models import Q
@@ -50,26 +52,32 @@ def is_school(account):
 
 def move_page_links(sf, gone):
     """Point pages linked to a school that is going away at the school it was merged into."""
-    for school in gone:
-        pages = RootPage.objects.filter(Q(school=school) | Q(latest_revision__content__school=school.pk))
-        page_ids = list(pages.values_list('pk', flat=True))
-        if not page_ids:
+    gone = {school.pk: school for school in gone}
+    revisions = defaultdict(list)
+    for revision in Revision.page_revisions.filter(content__school__in=list(gone)):
+        revisions[revision.content['school']].append(revision)
+    linked = set(revisions) | set(RootPage.objects.filter(school__in=gone).values_list('school', flat=True))
+
+    for pk in linked:
+        school = gone[pk]
+        survivor_id = surviving_account_id(sf, school.salesforce_id)
+        survivor = survivor_id and School.objects.filter(
+            salesforce_id=survivor_id).exclude(pk__in=gone).order_by('pk').first()
+        if survivor:
+            RootPage.objects.filter(school=school).update(school=survivor)
+            for revision in revisions[pk]:
+                revision.content['school'] = survivor.pk
+            Revision.objects.bulk_update(revisions[pk], ['content'])
             continue
 
-        survivor_id = surviving_account_id(sf, school.salesforce_id)
-        survivor = survivor_id and School.objects.filter(salesforce_id=survivor_id).exclude(
-            pk__in=[s.pk for s in gone]).order_by('pk').first()
-        if not survivor:
+        # Old revisions that will never be published aren't worth reporting.
+        scheduled = [revision.object_id for revision in revisions[pk] if revision.approved_go_live_at]
+        page_ids = list(RootPage.objects.filter(
+            Q(school=school) | Q(latest_revision__in=revisions[pk]) | Q(pk__in=scheduled),
+        ).values_list('pk', flat=True))
+        if page_ids:
             capture_message('Pages {} lost their school: {} ({}) is no longer a school in Salesforce'.format(
                 page_ids, school.name, school.salesforce_id))
-            continue
-
-        RootPage.objects.filter(school=school).update(school=survivor)
-        revisions = list(Revision.page_revisions.filter(
-            object_id__in=[str(pk) for pk in page_ids], content__school=school.pk))
-        for revision in revisions:
-            revision.content['school'] = survivor.pk
-        Revision.objects.bulk_update(revisions, ['content'])
 
 
 class Command(BaseCommand):

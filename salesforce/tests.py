@@ -23,7 +23,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from wagtail.test.utils import WagtailPageTestCase
-from wagtail.models import Page
+from wagtail.models import Page, Revision
 from wagtail.documents.models import Document
 
 
@@ -297,6 +297,51 @@ class UpdateSchoolsCommandTest(TestCase):
         page = FlexPage.objects.get(pk=page.pk)
         self.assertIsNone(page.school)
         self.assertEqual(page.get_latest_revision_as_object().school, survivor)
+
+    def scheduled_then_unlinked_page(self, school):
+        page = FlexPage.objects.get(pk=self.linked_page(None).pk)
+        page.school = school
+        page.go_live_at = timezone.now() + datetime.timedelta(days=1)
+        scheduled = page.save_revision()
+        scheduled.publish()
+        page = FlexPage.objects.get(pk=page.pk)
+        page.school = None
+        page.go_live_at = None
+        page.save_revision()
+        scheduled.refresh_from_db()
+        self.assertIsNotNone(scheduled.approved_go_live_at)
+        self.assertIsNone(FlexPage.objects.get(pk=page.pk).school)
+        return page, scheduled
+
+    def test_scheduled_revision_behind_an_unlinked_draft_moves(self):
+        merged = School.objects.create(salesforce_id='001merged', name='Merged')
+        survivor = School.objects.create(salesforce_id='001survivor', name='Survivor')
+        page, scheduled = self.scheduled_then_unlinked_page(merged)
+        self.sf.query.side_effect = [
+            {'records': [{'IsDeleted': True, 'MasterRecordId': '001survivor'}]},
+            {'records': [{'IsDeleted': False, 'MasterRecordId': None}]},
+        ]
+
+        self.sync_recent({'Id': '001merged', 'IsDeleted': True})
+
+        scheduled.refresh_from_db()
+        self.assertEqual(scheduled.as_object().school, survivor)
+        self.assertIsNone(FlexPage.objects.get(pk=page.pk).get_latest_revision_as_object().school)
+
+    def test_lost_school_is_reported_for_a_scheduled_revision_but_not_an_old_one(self):
+        capture_message = self.start_patch('salesforce.management.commands.update_schools.capture_message')
+        for go_live, reported in ((timezone.now(), 1), (None, 0)):
+            with self.subTest(scheduled=bool(go_live)):
+                capture_message.reset_mock()
+                gone = School.objects.create(salesforce_id='001gone', name='Gone')
+                page, scheduled = self.scheduled_then_unlinked_page(gone)
+                Revision.objects.filter(pk=scheduled.pk).update(approved_go_live_at=go_live)
+                self.sf.query.side_effect = [{'records': [{'IsDeleted': True, 'MasterRecordId': None}]}]
+
+                self.sync_recent({'Id': '001gone', 'IsDeleted': True})
+
+                self.assertEqual(capture_message.call_count, reported)
+                page.delete()
 
     def test_linked_school_with_no_survivor_is_reported(self):
         capture_message = self.start_patch('salesforce.management.commands.update_schools.capture_message')
