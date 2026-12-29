@@ -14,10 +14,6 @@ logger = logging.getLogger(__name__)
 # below only needs a dirty flag, not a queue of paths.
 PAGE_PUBLISH_PATHS = ['v2/pages', 'spike', 'general', 'books/resources', 'redirects']
 
-# /l/ and /r/ links, which are outside the API. A redirect can point to a page, so
-# publishing one clears them too.
-SHORT_LINK_PATHS = ['/l/*', '/r/*']
-
 # Publishes closer together than this share one invalidation. Repeated
 # invalidations of hot paths stampede the origin (each one empties the
 # CloudFront cache for every visitor at once).
@@ -28,21 +24,18 @@ def invalidate_cloudfront_caches(paths=None, distribution=None):
     """Create one CloudFront invalidation covering the given API prefix(es).
 
     paths: a prefix string, a list of prefixes, or None to invalidate the
-    whole API and the short links. Full paths, starting with /, are used as is. Returns True if the invalidation was created.
+    whole API. Returns True if the invalidation was created.
     """
     if distribution is None:
         distribution = CloudfrontDistribution.objects.first()
     if distribution is None or not distribution.distribution_id:
         return False
     if paths is None:
-        items = ['/apps/cms/api/*', *SHORT_LINK_PATHS]
+        items = ['/apps/cms/api/*']
     else:
         if isinstance(paths, str):
             paths = [paths]
-        items = [
-            path if path.startswith('/') else f'/apps/cms/api/{path}*'
-            for path in paths
-        ]
+        items = ['/apps/cms/api/{}*'.format(path) for path in paths]
     try:
         client = boto3.client('cloudfront')
         client.create_invalidation(
@@ -113,7 +106,6 @@ def _claim(distribution, now):
 
 
 def _send_page_invalidation(distribution):
-    if not invalidate_cloudfront_caches(
-            PAGE_PUBLISH_PATHS + SHORT_LINK_PATHS, distribution=distribution):
+    if not invalidate_cloudfront_caches(PAGE_PUBLISH_PATHS, distribution=distribution):
         # Re-flag so the cron retries the failed invalidation.
         CloudfrontDistribution.objects.filter(pk=distribution.pk).update(invalidation_pending=True)
