@@ -17,7 +17,7 @@ from news.search import search
 from news.feeds import RssBlogFeed, AtomBlogFeed
 
 from api import urls as api_urls
-from global_settings.views import throw_error, clear_entire_cache, sitemap
+from global_settings.views import throw_error, sitemap
 
 from pages.views import HeadlessUserbarView
 
@@ -33,7 +33,6 @@ urlpatterns = [
     path('admin/', include(wagtailadmin_urls)),
 
     path('django-admin/error/', throw_error, name='throw_error'),
-    path('django-admin/clear_cache/', clear_entire_cache, name='clear_entire_cache'),
     path('django-admin/', admin.site.urls),
 
     path('documents/', include(wagtaildocs_urls)),

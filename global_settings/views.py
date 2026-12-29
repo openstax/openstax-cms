@@ -2,8 +2,11 @@ from datetime import datetime, time, timezone
 
 from django.contrib.sitemaps import Sitemap as StaticSitemap
 from django.contrib.sitemaps import views as sitemap_views
-from django.http import HttpResponseServerError, HttpResponse
-from django.utils.http import http_date
+from django.http import HttpResponseServerError
+from django.shortcuts import redirect
+from django.utils.http import http_date, url_has_allowed_host_and_scheme
+from django.views.decorators.http import require_POST
+from wagtail.admin import messages
 from wagtail.contrib.sitemaps.sitemap_generator import Sitemap
 from global_settings.functions import invalidate_cloudfront_caches
 from openstax.frontend_routes import FORM_PAGE_ROUTES, form_headings, sitemap_routes
@@ -14,11 +17,23 @@ def throw_error(request):
         return HttpResponseServerError()
 
 
+@require_POST
 def clear_entire_cache(request):
-        # clear all contents from the Cloudfront cache
-        invalidate_cloudfront_caches()
-        response = '<html><body><p>All Caches Invalidated</p></body></html>'
-        return HttpResponse(response)
+    if invalidate_cloudfront_caches():
+        messages.success(request, 'CloudFront cache cleared. It can take a few minutes to reach every visitor.')
+    else:
+        messages.error(
+            request,
+            'The CloudFront cache was not cleared. Check the distribution ID in Settings '
+            "and the server's AWS access.",
+        )
+
+    previous_page = request.META.get('HTTP_REFERER', '')
+    if url_has_allowed_host_and_scheme(
+        previous_page, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        return redirect(previous_page)
+    return redirect('wagtailadmin_home')
 
 
 class SlashlessSitemap(Sitemap):
