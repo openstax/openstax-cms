@@ -321,6 +321,24 @@ form stays until everyone has switched; a later PR removes it.
   with their Accounts match and the roles they still need. Run it before
   turning the flag on in an environment.
 
+## Redirects
+
+Editors manage redirects in Wagtail's redirects app. Our `redirects/` app adds a
+Created column and the link type, created date and near-duplicate filters to the
+list. `redirects/wagtail_hooks.py` registers the list URLs ahead of Wagtail's own, so
+`wagtailredirects:index` still reverses correctly.
+
+nginx (`bit-deployment`, `nginx_cms`) sends only `/l/` and `/r/` paths to Django for
+every visitor. Other redirects, including the ones Wagtail creates when a page's
+slug changes, work for crawlers but not for browsers: those get the os-webview app
+with a 200. The "Other" link type filter lists them.
+
+## Process Warm-up
+
+`openstax/wsgi.py` calls `openstax/warmup.py` so a new worker's first request doesn't
+pay for loading URLs, hooks and admin templates. uWSGI forks its workers after that
+import, so nothing in the warm-up may query the database.
+
 ## School Sync
 
 `update_schools` copies Salesforce accounts (industry HE or K12, plus "Find Me A
