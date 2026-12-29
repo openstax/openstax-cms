@@ -64,7 +64,8 @@ class ReceiverTests(TestCase):
             response = self.client.post(RENEWAL, {'success_location': url})
             self.assertRedirects(response, url, fetch_redirect_response=False)
         for url in ('https://evil.com', 'https://evilopenstax.org', 'https://openstax.org@evil.com',
-                    '//evil.com', 'javascript:alert(1)', 'http://[bad'):
+                    '//evil.com', 'javascript:alert(1)', 'http://[bad',
+                    'https://evil.com\\@openstax.org', 'http://openstax.org'):
             self.assertEqual(self.client.post(RENEWAL, {'success_location': url}).status_code, 200, url)
 
     def test_limits_what_is_kept(self):
