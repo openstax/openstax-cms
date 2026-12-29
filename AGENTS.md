@@ -156,9 +156,12 @@ list. `redirects/wagtail_hooks.py` registers the list URLs ahead of Wagtail's ow
 `wagtailredirects:index` still reverses correctly.
 
 nginx (`bit-deployment`, `nginx_cms`) sends only `/l/` and `/r/` paths to Django for
-every visitor. Other redirects, including the ones Wagtail creates when a page's
-slug changes, work for crawlers but not for browsers: those get the os-webview app
-with a 200. The "Other" link type filter lists them.
+every visitor. For other paths, crawlers reach Django and browsers get os-webview.
+os-webview asks `GET /apps/cms/api/redirects/?path=/old-page` before it shows a
+not-found page, which is how the redirects Wagtail creates on a slug change reach
+visitors. The answer is `{"location": ...}`, or a 404 when there is no redirect.
+CloudFront keeps a 200 for a year, so saving or deleting a redirect and publishing a
+page both invalidate this path.
 
 ## Process Warm-up
 
