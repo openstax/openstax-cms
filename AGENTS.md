@@ -166,6 +166,8 @@ unpublishing a page all invalidate this path.
 `redirects/middleware.py` lets CloudFront keep `/l/` and `/r/` redirects for a year and
 browsers for 5 minutes. The same events invalidate them. Browsers can't be cleared, so
 keep their time short.
+The middleware also copies `utm_*` tags from a short link to an openstax.org
+destination, because GA and PostHog see only the page the visitor lands on.
 
 ## Process Warm-up
 
