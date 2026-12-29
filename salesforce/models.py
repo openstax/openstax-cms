@@ -353,3 +353,16 @@ class SavingsNumber(models.Model):
 
     def __str__(self):
         return str(self.updated)
+
+
+class FormTestSubmission(models.Model):
+    """A website form post recorded by salesforce.form_test instead of reaching Pardot."""
+    created = models.DateTimeField(auto_now_add=True)
+    form = models.CharField(max_length=50)
+    fields = models.JSONField()
+
+    class Meta:
+        ordering = ['-id']
+
+    def __str__(self):
+        return f'{self.form} {self.created:%Y-%m-%d %H:%M}'

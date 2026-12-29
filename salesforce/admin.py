@@ -6,7 +6,8 @@ from .models import AdoptionOpportunityRecord, \
     SalesforceSettings, \
     SalesforceForms, \
     ResourceDownload, \
-    SavingsNumber
+    SavingsNumber, \
+    FormTestSubmission
 
 
 class SchoolAdmin(admin.ModelAdmin):
@@ -66,6 +67,22 @@ class ResourceDownloadAdmin(admin.ModelAdmin):
     list_filter = ('created', 'book')
 
 
+class FormTestSubmissionAdmin(admin.ModelAdmin):
+    list_display = ('created', 'form', 'email')
+    list_filter = ('form', 'created')
+    readonly_fields = ('created', 'form', 'fields')
+
+    @admin.display
+    def email(self, submission):
+        return submission.fields.get('email', '')
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
 admin.site.register(SalesforceSettings, SalesforceSettingsAdmin)
 admin.site.register(SalesforceForms, SalesforceFormsAdmin)
 admin.site.register(School, SchoolAdmin)
@@ -73,3 +90,4 @@ admin.site.register(AdoptionOpportunityRecord, AdoptionOpportunityRecordAdmin)
 admin.site.register(MapBoxDataset)
 admin.site.register(ResourceDownload, ResourceDownloadAdmin)
 admin.site.register(SavingsNumber)
+admin.site.register(FormTestSubmission, FormTestSubmissionAdmin)
