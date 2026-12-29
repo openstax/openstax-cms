@@ -7,7 +7,7 @@ from wagtail import blocks
 from wagtail.admin.telepath import register
 from wagtail.documents.blocks import DocumentChooserBlock
 from wagtail_color_panel.blocks import NativeColorBlock
-from wagtail_color_panel.widgets import ColorInputWidget, ColorInputWidgetAdapter
+from wagtail_color_panel.widgets import ColorInputWidget
 from wagtail_html_editor.blocks import EnhancedHTMLBlock
 from wagtail_html_editor.telepath import EnhancedHTMLWidgetAdapter
 from wagtail_html_editor.widgets import EnhancedHTMLWidget
@@ -67,12 +67,12 @@ class OpenStaxColorInputWidget(ColorInputWidget):
       literal string "None" (the native <input type="color"> rejects non-#rrggbb
       values with a browser console warning; blank harmlessly becomes #000000).
     - ``build_attrs`` attaches the ``openstax-color-swatches`` Stimulus controller
-      alongside the package's own ``color-input`` controller, so the swatch panel
-      auto-initialises whenever the field enters the DOM — including
+      to the text input (the package's ``color-input`` controller is on the wrapper
+      around it), so the swatch panel starts whenever the field enters the DOM, including
       dynamically-added StreamField blocks — with no MutationObserver.
     - ``media`` ships the swatch CSS/JS, loaded only when a colour field is on the
       page (the idiomatic Wagtail mechanism; ``insert_editor_css`` is not rendered
-      in Wagtail 7.4)."""
+      by Wagtail)."""
 
     def format_value(self, value):
         if value is None:
@@ -96,15 +96,6 @@ class OpenStaxColorInputWidget(ColorInputWidget):
             css={'all': ['pages/openstax-color-swatches.css']},
             js=['pages/openstax-color-swatches.js'],
         )
-
-
-class OpenStaxColorInputWidgetAdapter(ColorInputWidgetAdapter):
-    # Reuses the package's JS constructor + Media; telepath needs an adapter
-    # registered against this exact widget subclass.
-    pass
-
-
-register(OpenStaxColorInputWidgetAdapter(), OpenStaxColorInputWidget)
 
 
 class OpenStaxColorBlock(NativeColorBlock):
