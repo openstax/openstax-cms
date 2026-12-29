@@ -6,10 +6,10 @@ OpenStax CMS is a content management system built with **Wagtail CMS** on top of
 
 ## Technology Stack
 
-- **Framework**: Django 6.0
-- **CMS**: Wagtail 7.4 (LTS)
-- **Database**: PostgreSQL (≥ 13) or SQLite
-- **Language**: Python ≥ 3.11 (project virtualenv runs 3.14)
+- **Framework**: Django 6.1
+- **CMS**: Wagtail 8.1
+- **Database**: PostgreSQL (≥ 15) or SQLite
+- **Language**: Python ≥ 3.12 (project virtualenv runs 3.14)
 
 ## Local Environment (IMPORTANT)
 
@@ -71,8 +71,8 @@ openstax-cms/
 
 ### Prerequisites
 
-- Python ≥ 3.11
-- PostgreSQL ≥ 13 (or use SQLite for development)
+- Python ≥ 3.12
+- PostgreSQL ≥ 15 (or use SQLite for development)
 - pip (Python package manager)
 
 ### Installation Steps
@@ -177,7 +177,7 @@ publishes** (a human reviews and publishes in the Wagtail admin).
   AI-authoring spec and the in-CMS MCP server plan (`django-mcp-server` +
   `django-oauth-toolkit` + DCR) live there.
 
-Wagtail 7.4 note: prefer **deferred validation** for draft saves (required-field
+Prefer **deferred validation** for draft saves (required-field
 checks happen at publish time) and `ImageRenditionField` for headless images.
 
 ## AI Authoring Assists (`ai_assist/`)
@@ -235,6 +235,21 @@ bakes each StreamField's full block-tree deconstruction into migration state, so
 editing `TableBlock`'s sub-blocks drifts every StreamField that nests it
 (`news.PressIndex.faqs`, `pages.RootPage.body`, …). These are state-only, no
 schema change — but CI runs `makemigrations --check`, so generate them.
+
+## K12 Subject Pages
+
+Two models are named `K12Subject`: the page (`pages`) and the snippet (`snippets`).
+The page's `k12_subject` field links to the snippet, which supplies the intro text,
+image and category. `K12Subject.listed_books()` on the snippet decides which books
+the page lists. Titles and names can change without breaking the link.
+
+- The field is required to publish but nullable, and the API returns empty values
+  when it is blank.
+- It is `SET_NULL` because modelcluster raises when it restores a draft whose
+  `PROTECT` target is gone. The `before_delete_snippet` hook in
+  `snippets/wagtail_hooks.py` blocks deleting a subject that a page or its
+  latest draft uses.
+- It can't be called `subject`: `pages.Subject` already puts that name on `Page`.
 
 ## Home Page Workflow (Promote to Home)
 
@@ -305,6 +320,21 @@ form stays until everyone has switched; a later PR removes it.
 - `manage.py accounts_sso_report` (read-only) writes a CSV of active CMS users
   with their Accounts match and the roles they still need. Run it before
   turning the flag on in an environment.
+
+## School Sync
+
+`update_schools` copies Salesforce accounts (industry HE or K12, plus "Find Me A
+Home") into `salesforce.School`. It runs two ways:
+
+- **Daily, `--days=3`:** only accounts changed or deleted in the last 3 days. The
+  query includes deleted accounts, so a school merged into another in Salesforce is
+  removed here too. A missed run is caught by the next one within 3 days.
+- **Monthly, on the 8th:** every school, then the Mapbox upload. This also catches
+  anything the daily run missed.
+
+`sync_thank_you_notes` matches notes to these rows by name. It can follow a merged
+account only while the old one is in Salesforce's recycle bin (15 days), so the
+school list has to stay fresher than that.
 
 ## Server-side PostHog Events
 
