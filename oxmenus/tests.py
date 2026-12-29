@@ -253,6 +253,9 @@ class PlacementFormScopingTest(TestCase):
             def __init__(self, instance):
                 self.instance = instance
 
+            def is_valid(self):
+                return True
+
             def save(self):
                 self.instance.save()
                 return self.instance
@@ -261,7 +264,7 @@ class PlacementFormScopingTest(TestCase):
             (HeaderMenusCreateView, 'header'),
             (FooterMenusCreateView, 'footer'),
         ):
-            view = view_class()
+            view = view_class(model=Menus)
             view.request = RequestFactory().post('/admin/')
             view.request.user = self.user
             # a row arriving marked for the other nav must not stay that way

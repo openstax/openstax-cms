@@ -6,10 +6,10 @@ OpenStax CMS is a content management system built with **Wagtail CMS** on top of
 
 ## Technology Stack
 
-- **Framework**: Django 6.0
-- **CMS**: Wagtail 7.4 (LTS)
-- **Database**: PostgreSQL (≥ 13) or SQLite
-- **Language**: Python ≥ 3.11 (project virtualenv runs 3.14)
+- **Framework**: Django 6.1
+- **CMS**: Wagtail 8.1
+- **Database**: PostgreSQL (≥ 15) or SQLite
+- **Language**: Python ≥ 3.12 (project virtualenv runs 3.14)
 
 ## Local Environment (IMPORTANT)
 
@@ -71,8 +71,8 @@ openstax-cms/
 
 ### Prerequisites
 
-- Python ≥ 3.11
-- PostgreSQL ≥ 13 (or use SQLite for development)
+- Python ≥ 3.12
+- PostgreSQL ≥ 15 (or use SQLite for development)
 - pip (Python package manager)
 
 ### Installation Steps
@@ -177,7 +177,7 @@ publishes** (a human reviews and publishes in the Wagtail admin).
   AI-authoring spec and the in-CMS MCP server plan (`django-mcp-server` +
   `django-oauth-toolkit` + DCR) live there.
 
-Wagtail 7.4 note: prefer **deferred validation** for draft saves (required-field
+Prefer **deferred validation** for draft saves (required-field
 checks happen at publish time) and `ImageRenditionField` for headless images.
 
 ## AI Authoring Assists (`ai_assist/`)
