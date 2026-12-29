@@ -55,7 +55,8 @@ class RedirectFormTests(TestCase):
                 self.assertContains(response, 'wagtailadmin/js/page-chooser.js')
 
     def test_unused_addresses_are_accepted(self):
-        for path in ('/old-page', '/l/about', '/blog/old-post', '/draft', '/about/team'):
+        for path in ('/old-page', '/l/about', '/blog/old-post', '/draft', '/k12/old-subject',
+            '/details/books/old-book', '/no-page/below', '/books'):
             with self.subTest(path=path):
                 self.assertRedirects(self.submit(path), reverse('wagtailredirects:index'))
                 self.assertTrue(Redirect.objects.filter(old_path=path).exists())
@@ -64,19 +65,44 @@ class RedirectFormTests(TestCase):
         for path in (
             '/', '/about', '/about/', 'https://openstax.org/about', '/about?a=1',
             '/blog', '/blog/a-post', '/k12/algebra',
+            # os-webview shows a page below its address and at its plain slug too
+            '/about/team', '/k12-algebra', '/k12-algebra/unit-1', '/a-post',
         ):
             with self.subTest(path=path):
-                self.assertRejected(self.submit(path), 'is live at this address')
+                self.assertRejected(self.submit(path), 'see the live page')
         self.assertFalse(Redirect.objects.exists())
 
     def test_website_pages_outside_the_cms_are_rejected(self):
-        for path in ('/adoption', '/separatemap'):
+        for path in (
+            '/adoption', '/adoption/old', '/separatemap', '/renewal-form', '/campaign',
+            '/confirmation', '/privacy', '/errata/1', '/general/old', '/blog/latest',
+            '/blog/explore/subjects/Math', '/details', '/details/old-book', '/books/old-book',
+            '/press',
+        ):
             with self.subTest(path=path):
                 self.assertRejected(self.submit(path), 'already has a page at this address')
 
+    def test_only_the_chosen_site_is_checked(self):
+        other_home = self.home.get_parent().add_child(
+            instance=RootPage(title='Other', slug='other-home')
+        )
+        other = Site.objects.create(hostname='other.example.com', root_page=other_home)
+        other_home.add_child(instance=GeneralPage(title='Theirs', slug='theirs', body=[]))
+        ours = Site.objects.get(is_default_site=True)
+
+        self.assertRejected(self.submit('/about', site=ours.pk), 'see the live page')
+        self.assertRejected(self.submit('/theirs', site=other.pk), 'see the live page')
+        self.assertRejected(self.submit('/theirs'), 'see the live page')
+        self.submit('/about', site=other.pk)
+        self.submit('/theirs', site=ours.pk)
+        self.assertEqual(
+            set(Redirect.objects.values_list('old_path', 'site_id')),
+            {('/about', other.pk), ('/theirs', ours.pk)},
+        )
+
     def test_edit_is_checked_too(self):
         redirect = Redirect.add_redirect('/old', 'https://example.com/')
-        self.assertRejected(self.submit('/about', redirect), 'is live at this address')
+        self.assertRejected(self.submit('/about', redirect), 'see the live page')
         self.assertRedirects(
             self.submit('/older', redirect), reverse('wagtailredirects:index')
         )
