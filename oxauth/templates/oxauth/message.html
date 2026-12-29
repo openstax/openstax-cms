@@ -1,0 +1,12 @@
+{% extends "wagtailadmin/admin_base.html" %}
+{% block titletag %}{% block page_title %}{% endblock %}{% endblock %}
+{% block bodyclass %}login{% endblock %}
+
+{% block furniture %}
+    <main class="content-wrapper" id="main">
+        <h1>{% block heading %}{% endblock %}</h1>
+        {% block message %}{% endblock %}
+        <p><a href="{% url 'wagtailadmin_login' %}">Back to the CMS sign-in page</a></p>
+        {% if help_url %}<p><a href="{{ help_url }}">How do I log in with my OpenStax account?</a></p>{% endif %}
+    </main>
+{% endblock %}

@@ -1,6 +1,9 @@
+import logging
+
 from django.db import models
 from django.db.models.signals import post_save
 from django.dispatch import receiver
+from django.utils.functional import cached_property
 from django.utils.timezone import now
 from django.utils import timezone
 from django.template.defaultfilters import truncatewords
@@ -17,7 +20,8 @@ from books.models import Book
 from django.conf import settings
 from openstax_accounts.functions import get_user_info
 from global_settings.functions import invalidate_cloudfront_caches
-from shared.analytics import capture as posthog_capture
+
+logger = logging.getLogger(__name__)
 
 
 YES = 'Yes'
@@ -209,6 +213,16 @@ class Errata(models.Model):
     file_1 = models.FileField(upload_to='errata/user_uploads/1/', blank=True, null=True)
     file_2 = models.FileField(upload_to='errata/user_uploads/2/', blank=True, null=True)
 
+    @cached_property
+    def submitter(self):
+        if not self.submitted_by_account_id:
+            return None
+        try:
+            return get_user_info(self.submitted_by_account_id) or None
+        except Exception:  # noqa: BLE001 — a failed lookup must not block a submission
+            logger.exception('Accounts lookup failed for errata %s', self.pk)
+            return None
+
     @property
     def accounts_link(self):
         try:
@@ -379,13 +393,9 @@ def send_status_update_email(sender, instance, created, **kwargs):
         send_email = True
 
     if not override_to:
-        try:
-            if instance.submitted_by_account_id:
-                user = get_user_info(instance.submitted_by_account_id)
-                to = user['email']
-            else:
-                send_email = False
-        except TypeError:
+        if instance.submitter:
+            to = instance.submitter['email']
+        else:
             send_email = False
 
     if send_email:
@@ -407,35 +417,16 @@ def send_status_update_email(sender, instance, created, **kwargs):
         msg_plain = render_to_string('templates/email.txt', errata_email_info)
         msg_html = render_to_string('templates/email.html', errata_email_info)
 
-        send_mail(
-            subject,
-            msg_plain,
-            'noreply@openstax.org',
-            [to],
-            html_message=msg_html,
-        )
-
-
-@receiver(post_save, sender=Errata, dispatch_uid="errata_posthog_capture")
-def capture_errata_submitted(sender, instance, created, **kwargs):
-    if not created:
-        return
-    distinct_id = None
-    if instance.submitted_by_account_id:
         try:
-            user = get_user_info(instance.submitted_by_account_id)
-            distinct_id = user.get('uuid') if isinstance(user, dict) else None
-        except Exception:  # noqa: BLE001 — never block a submission on lookup
-            distinct_id = None
-    posthog_capture(
-        'errata_submitted',
-        distinct_id=distinct_id,
-        properties={
-            'form_type': 'errata',
-            'book': instance.book.title if instance.book_id else None,
-            'error_type': instance.error_type,
-        },
-    )
+            send_mail(
+                subject,
+                msg_plain,
+                'noreply@openstax.org',
+                [to],
+                html_message=msg_html,
+            )
+        except Exception:  # noqa: BLE001 — the report is already saved
+            logger.exception('Status email failed for errata %s', instance.pk)
 
 
 class InternalDocumentation(models.Model):

@@ -16,11 +16,11 @@ from pages.custom_blocks import APIImageChooserBlock, \
     CARDS_STYLE_CHOICES, \
     CARDS_LAYOUT_CHOICES, \
     TEXT_ALIGNMENT_CHOICES, \
-    WELL_HEADING_STYLE_CHOICES, \
     FLEX_CHOICES
 
 from pages.shared_blocks import CTALinkBlock, OpenStaxColorBlock, hex_color_block, \
-    gradient_config_options, gradient_block_counts, id_config_block, CollapsedHTMLBlock
+    gradient_config_options, gradient_block_counts, id_config_block, CollapsedHTMLBlock, \
+    rendering_condition_block
 
 from pages.table_block import TableBlock
 
@@ -148,8 +148,6 @@ SECTION_CONTENT_BLOCKS = BASE_CONTENT_BLOCKS + [
                 error_messages={'invalid': 'not a valid size.'}
             )),
             ('text_alignment', blocks.ChoiceBlock(choices=TEXT_ALIGNMENT_CHOICES, help_text='Text alignment inside the well. Default left.')),
-            ('heading_style', blocks.ChoiceBlock(choices=WELL_HEADING_STYLE_CHOICES,
-                help_text='Display Quote makes any level-6 heading (H6) inside this well render as a large, oversized pull-quote — for short testimonial-style lines. Normal leaves headings at their usual size.')),
             ('analytics_label', blocks.CharBlock(required=False, help_text='Sets the "analytics nav" field for links within this well.')),
             ('id', id_config_block()),
         ], block_counts={
@@ -163,7 +161,6 @@ SECTION_CONTENT_BLOCKS = BASE_CONTENT_BLOCKS + [
             'pull_up': {'max_num': 1},
             'width': {'max_num': 1},
             'text_alignment': {'max_num': 1},
-            'heading_style': {'max_num': 1},
             'analytics_label': {'max_num': 1},
             'id': {'max_num': 1},
         }, required=False, collapsed=True)),
@@ -194,7 +191,7 @@ BODY_BLOCKS = [
                 help_text='How much the image overhangs the section boundary. Must be a valid css measurement. eg: 30px, 50%, 10rem.',
                 error_messages={'invalid': 'not a valid size.'},
             )),
-            ('rendering_condition', blocks.CharBlock(required=False, help_text='Condition that determines if this block should render. eg: defined by the frontend.')),
+            ('rendering_condition', rendering_condition_block()),
         ], block_counts={
             'image_alignment': {'max_num': 1},
             'id': {'max_num': 1},
@@ -224,7 +221,7 @@ BODY_BLOCKS = [
             ('text_alignment', blocks.ChoiceBlock(choices=TEXT_ALIGNMENT_CHOICES, default='left', help_text='Configures text alignment within the container. Default Left.')),
             ('analytics_label', blocks.CharBlock(required=False, help_text='Sets the "analytics nav" field for links within this section.')),
             ('flex', blocks.ChoiceBlock(choices=FLEX_CHOICES, help_text='Flex behavior of this section. Default none.')),
-            ('rendering_condition', blocks.CharBlock(required=False, help_text='Condition that determines if this block should render. eg: defined by the frontend.')),
+            ('rendering_condition', rendering_condition_block()),
         ], block_counts={
             'id': {'max_num': 1},
             'background_color': {'max_num': 1},
