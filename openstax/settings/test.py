@@ -2,6 +2,7 @@ from .base import *
 
 DEBUG = True
 ENVIRONMENT = 'test'
+FORM_TEST_RECEIVER = False
 
 STORAGES = {
     "default": {

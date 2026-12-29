@@ -12,11 +12,11 @@ Built using [Wagtail CMS](http://wagtail.io) on top of [Django Framework](https:
 
 Dependencies
 =======================
-* [PostgreSQL](http://www.postgresql.org) (≥ 13)  
+* [PostgreSQL](http://www.postgresql.org) (≥ 15)  
 ```bash
 brew install postgresql
 ```
-* [Python](https://www.python.org/) (≥ 3.11)
+* [Python](https://www.python.org/) (≥ 3.12)
 * [PIP](https://github.com/pypa/pip)
 ```bash
 brew install python3
@@ -24,7 +24,7 @@ brew install python3
 
 Installation
 =======================
-Verify you have Python ≥ 3.11 installed:  
+Verify you have Python ≥ 3.12 installed:  
 ```bash
 python --version
 python3 --version
