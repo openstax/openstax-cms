@@ -301,7 +301,7 @@ class NewsArticle(FrontendPreviewMixin, Page):
         first_paragraph_parsed = []
         if len(paragraphs) > 0:
             soup = BeautifulSoup(paragraphs[0], "html.parser")
-            for tag in soup.findAll('p'):
+            for tag in soup.find_all('p'):
                 first_paragraph_parsed.append(tag)
 
             return str(first_paragraph_parsed[0])

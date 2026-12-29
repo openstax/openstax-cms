@@ -41,7 +41,7 @@ def conditional_school_field_js():
 # The brand-swatch picker's CSS/JS now ship via OpenStaxColorInputWidget.media
 # (pages/custom_blocks.py) — the idiomatic Wagtail mechanism, loaded only when a
 # colour field is on the page. Note: insert_editor_css is NOT rendered in
-# Wagtail 7.4, so widget Media (not that hook) is the correct home for this.
+# Wagtail, so widget Media (not that hook) is the correct home for this.
 
 
 class PersonTagViewSet(SnippetViewSet):

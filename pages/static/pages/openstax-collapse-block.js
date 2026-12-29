@@ -1,7 +1,7 @@
 /*
  * Collapses a StreamField block by default when it first enters the editor.
  *
- * Wagtail 7.4 wraps every StreamField block (any type, not just Struct/Stream/
+ * Wagtail wraps every StreamField block (any type, not just Struct/Stream/
  * ListBlock containers) in the same collapsible "panel" chrome — a
  * `[data-panel]` section with a `[data-panel-toggle]` button. There is no
  * Python-level `collapsed` option for a plain field block (only container
