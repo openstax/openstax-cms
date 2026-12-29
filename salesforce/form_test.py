@@ -80,13 +80,10 @@ def receive(request, form):
     FormTestSubmission.objects.filter(id__in=oldest).delete()
 
     return_to = data.get('success_location', '')
-    if (
-        url_has_allowed_host_and_scheme(
-            return_to,
-            allowed_hosts={'openstax.org', '.openstax.org', 'localhost'},
-            require_https=not settings.DEBUG,
-        )
-        and _is_our_site(return_to)
+    # Django matches hosts exactly, so _is_our_site decides the host. Django's check then
+    # rejects URLs a browser reads differently, such as https://evil.com\@openstax.org
+    if _is_our_site(return_to) and url_has_allowed_host_and_scheme(
+        return_to, allowed_hosts={urlsplit(return_to).netloc}
     ):
         return HttpResponseRedirect(return_to)
     return HttpResponse(format_html(
