@@ -11,6 +11,7 @@ from django.conf import settings
 from django.http import Http404, HttpResponse, HttpResponseRedirect
 from django.urls import reverse
 from django.utils.html import format_html, format_html_join
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.clickjacking import xframe_options_exempt
 from django.views.decorators.csrf import csrf_exempt
@@ -79,7 +80,14 @@ def receive(request, form):
     FormTestSubmission.objects.filter(id__in=oldest).delete()
 
     return_to = data.get('success_location', '')
-    if _is_our_site(return_to):
+    if (
+        url_has_allowed_host_and_scheme(
+            return_to,
+            allowed_hosts={'openstax.org', '.openstax.org', 'localhost'},
+            require_https=not settings.DEBUG,
+        )
+        and _is_our_site(return_to)
+    ):
         return HttpResponseRedirect(return_to)
     return HttpResponse(format_html(
         '<!doctype html><title>Test form received</title>'
