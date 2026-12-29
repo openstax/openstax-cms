@@ -23,6 +23,9 @@ os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'openstax.settings')
 from django.core.wsgi import get_wsgi_application
 application = get_wsgi_application()
 
+from openstax.warmup import warm_up  # noqa: E402 (needs the app registry)
+warm_up()
+
 # Apply WSGI middleware here.
 # from helloworld.wsgi import HelloWorldApplication
 # application = HelloWorldApplication(application)
