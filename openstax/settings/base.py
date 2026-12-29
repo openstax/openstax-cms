@@ -479,6 +479,7 @@ CRONJOBS = [
     # ('0 2 * * *', 'django.core.management.call_command', ['delete_resource_downloads']),
     ('0 6 * * *', 'django.core.management.call_command', ['update_resource_downloads']),
     ('0 0 8 * *', 'django.core.management.call_command', ['update_schools_and_mapbox']),
+    ('15 6 * * *', 'django.core.management.call_command', ['update_schools', '--days=3']),
     ('0 10 * * *', 'django.core.management.call_command', ['update_partners']),
     ('0 11 * * *', 'django.core.management.call_command', ['sync_thank_you_notes']),
     ('*/5 * * * *', 'django.core.management.call_command', ['flush_cloudfront_invalidations']),
@@ -600,6 +601,10 @@ CNX_URL = os.getenv('CNX_URL', 'https://staging.cnx.org/')
 HOST_LINK = os.getenv('HOST_LINK', BASE_URL)
 if DEBUG:
     HOST_LINK = 'http://localhost:8000'
+
+# Send the website's Salesforce and Pardot forms to salesforce.form_test, which only records them.
+# Every environment is configured with the same live Pardot addresses.
+FORM_TEST_RECEIVER = ENVIRONMENT in ('local', 'dev')
 
 MAPBOX_TOKEN = os.getenv('MAPBOX_TOKEN', 'sdk-replaceme')  # should be the sk from mapbox
 

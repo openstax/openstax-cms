@@ -64,7 +64,7 @@ def create_note(sf, note_fields, fallback_account_id):
     except SalesforceMalformedRequest as error:
         if 'ENTITY_IS_DELETED' not in [e['errorCode'] for e in salesforce_errors(error)]:
             raise
-        # The CMS school list refreshes monthly, so it can still hold a school merged since.
+        # The CMS school list refreshes once a day, so it can still hold a school merged since.
         note_fields['Related_Account__c'] = (surviving_account_id(sf, note_fields['Related_Account__c'])
                                              or fallback_account_id)
         return sf.Thank_You_Note__c.create(note_fields)

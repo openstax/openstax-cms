@@ -2,7 +2,7 @@ from django.db import models
 from django.db.models import Q
 from django.core.exceptions import ValidationError
 from wagtail.search import index
-from wagtail.admin.panels import FieldPanel
+from wagtail.admin.panels import FieldPanel, HelpPanel
 from wagtail.api import APIField
 from wagtail.fields import RichTextField
 from wagtail.models import TranslatableMixin
@@ -77,9 +77,22 @@ class K12Subject(TranslatableMixin, models.Model):
 
     subject_image = property(get_subject_image)
 
+    def draft_only_pages(self):
+        """K12 pages whose latest draft picks this subject but whose saved page doesn't."""
+        return self.subject_pages.model.objects.filter(
+            latest_revision__content__k12_subject=self.pk).exclude(k12_subject=self)
+
+    def listed_books(self):
+        """Books shown on this subject's K12 page."""
+        # books.models imports this module.
+        from books.models import Book
+        tagged = Book.objects.filter(k12book_subjects__subject=self).values('pk')
+        return Book.objects.filter(pk__in=tagged).exclude(book_state__in=['retired', 'draft']).order_by('path')
+
     api_fields = ('name', APIField('intro_text', serializer=ExpandedRichTextField()), 'subject_image', 'subject_category' , 'subject_color', 'subject_link')
 
     panels = [
+        HelpPanel(template='snippets/panels/k12_subject_usage.html'),
         FieldPanel('name'),
         FieldPanel('intro_text'),
         FieldPanel('image'),
