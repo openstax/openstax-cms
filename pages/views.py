@@ -1,6 +1,5 @@
 import json
 
-from django.utils import timezone
 from django.conf import settings
 from rest_framework import status
 from rest_framework.decorators import api_view, throttle_classes
@@ -11,7 +10,6 @@ from .models import PardotFormPage
 
 
 @api_view(['POST'])
-@throttle_classes([AnonRateThrottle])
 @throttle_classes([AnonRateThrottle])
 def pardot_form_submit(request, page_id):
     """
