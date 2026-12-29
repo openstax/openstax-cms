@@ -349,6 +349,14 @@ is the only way they arrive. They are untrusted: `browser_ids(request)` validate
 them and drops bad values. Identity is the account UUID, else the browser ID, else
 the SDK's personless ID. The frontend must not also send these two events.
 
+## Sentry
+
+`shared/sentry.py` sets up Sentry when `SENTRY_DSN` is set. `shared/test_sentry.py`
+checks what gets sent, because CI has no DSN. sentry-sdk 3 masks cookies, headers,
+query strings and top-level stack variables. `build_event_mask` covers what it doesn't:
+form fields and values nested in stack variables. The SSO cookie has to be named
+explicitly, because `oxa` doesn't match the SDK's list.
+
 ## Form test receiver
 
 The website learns where to post its renewal, adoption, interest, partner info and gated

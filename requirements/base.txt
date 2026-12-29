@@ -30,7 +30,7 @@ psycopg2
 python-dotenv==1.2.4
 rapidfuzz==4.0.0
 requests==2.34.2
-sentry-sdk==2.78.0
+sentry-sdk==3.1.0
 simple-salesforce==1.12.11
 six==1.17.0
 ua-parser==1.0.2
