@@ -14,7 +14,7 @@ class ShortLinkCacheTests(TestCase):
                 self.assertEqual(
                     response['Cache-Control'], 'public, max-age=300, s-maxage=31536000'
                 )
-                self.assertNotIn('Set-Cookie', response)
+                self.assertFalse(response.cookies)
 
     def test_nothing_else_is(self):
         Redirect.add_redirect('/old-page', 'https://example.com/')
