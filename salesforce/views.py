@@ -1,21 +1,14 @@
-from rest_framework import filters, mixins, viewsets
+from rest_framework import mixins, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.http import JsonResponse, Http404
 from django.utils import timezone
 from django.core.exceptions import MultipleObjectsReturned
 
-from .models import School, AdoptionOpportunityRecord, Partner, SalesforceForms, ResourceDownload, SavingsNumber
-from .serializers import SchoolSerializer, PartnerSerializer, SalesforceFormsSerializer, ResourceDownloadSerializer, SavingsNumberSerializer
+from .models import AdoptionOpportunityRecord, Partner, SalesforceForms, ResourceDownload, SavingsNumber
+from .serializers import PartnerSerializer, SalesforceFormsSerializer, ResourceDownloadSerializer, SavingsNumberSerializer
 
 from salesforce.salesforce import Salesforce
-
-
-class SchoolViewSet(viewsets.ReadOnlyModelViewSet):
-    queryset = School.objects.all()
-    serializer_class = SchoolSerializer
-    filter_backends = [filters.SearchFilter]
-    search_fields = ['name',]
 
 
 class PartnerViewSet(viewsets.ReadOnlyModelViewSet):

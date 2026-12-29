@@ -1,6 +1,6 @@
 from django.core.management.base import BaseCommand
 
-from global_settings.functions import invalidate_cloudfront_caches, request_page_invalidation
+from global_settings.functions import request_page_invalidation
 from salesforce.models import School
 from salesforce.salesforce import Salesforce
 
@@ -78,9 +78,8 @@ class Command(BaseCommand):
 
         deleted_schools = gone.delete()[0]
 
-        # Every run clears both caches, even with no changes: landing pages embed their
+        # Every run clears the page cache, even with no changes: landing pages embed their
         # school's data, and research_agreement_active depends on today's date.
-        invalidate_cloudfront_caches('salesforce/schools')
         request_page_invalidation()
 
         self.stdout.write(self.style.SUCCESS(
