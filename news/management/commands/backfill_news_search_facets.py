@@ -13,6 +13,7 @@ re-running always converges on the same end state.
 from django.core.management.base import BaseCommand
 
 from news.models import NewsArticle, _facet_ids
+from snippets.models import BlogCollection, BlogContentType, Subject
 
 
 class Command(BaseCommand):
@@ -35,9 +36,9 @@ class Command(BaseCommand):
 
         for article in NewsArticle.objects.all().iterator():
             count += 1
-            subject_links += len(_facet_ids(article.article_subjects, 'subject'))
-            collection_links += len(_facet_ids(article.collections, 'collection'))
-            content_type_links += len(_facet_ids(article.content_types, 'content_type'))
+            subject_links += len(_facet_ids(article.article_subjects, 'subject', Subject))
+            collection_links += len(_facet_ids(article.collections, 'collection', BlogCollection))
+            content_type_links += len(_facet_ids(article.content_types, 'content_type', BlogContentType))
             if commit:
                 article._sync_search_facets()
 

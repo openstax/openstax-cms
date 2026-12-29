@@ -1,11 +1,13 @@
 import datetime
 import json
+from io import StringIO
 
 from django.utils import timezone
 from django.test import TestCase
+from django.core.management import call_command
 from django.http import QueryDict
 from wagtail.test.utils import WagtailPageTestCase
-from wagtail.models import Page
+from wagtail.models import Locale, Page
 from pages.models import RootPage
 from shared.test_utilities import assertPathDoesNotRedirectToTrailingSlash
 from unittest.mock import MagicMock, patch
@@ -521,6 +523,28 @@ class NewsTests(WagtailPageTestCase, TestCase):
         qs = build_news_queryset(params)
         self.assertIn('newsarticlesubject', str(qs.query).lower())
         self.assertEqual({a.slug for a in qs}, {'article', 'article3'})
+
+    def test_facet_filter_matches_every_locale_of_a_name(self):
+        spanish, _ = Locale.objects.get_or_create(language_code='es')
+        spanish_math = Subject.objects.create(name='Math', locale=spanish)
+        self.article2.article_subjects = json.dumps([
+            {'type': 'subject', 'value': [{'type': 'item', 'value': {'subject': spanish_math.id, 'featured': False}}]}
+        ])
+        self.article2.save()
+
+        params = QueryDict(mutable=True)
+        params['subjects'] = 'Math'
+
+        self.assertEqual({a.slug for a in build_news_queryset(params)}, {'article', 'article2', 'article3'})
+
+    def test_backfill_restores_missing_facet_rows(self):
+        NewsArticleSubject.objects.all().delete()
+
+        call_command('backfill_news_search_facets', stdout=StringIO())
+        self.assertFalse(NewsArticleSubject.objects.exists())
+
+        call_command('backfill_news_search_facets', '--commit', stdout=StringIO())
+        self.assertTrue(NewsArticleSubject.objects.filter(page=self.article, subject=self.math).exists())
 
     def test_csv_param_accepts_bare_querydict(self):
         """_csv_param must take the params mapping directly — DRF's

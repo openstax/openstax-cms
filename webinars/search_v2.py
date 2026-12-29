@@ -15,7 +15,7 @@ def build_webinar_queryset(get_params):
     qs = Webinar.objects.all()
     if q:
         return get_search_backend().search(q, qs)
-    return qs.order_by('-start')
+    return qs.order_by('-start', '-id')
 
 
 def serialize_webinar(webinar):

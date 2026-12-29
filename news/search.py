@@ -24,11 +24,11 @@ def _live_articles():
 
 def _ids_for_names(model, names):
     """Resolve snippet names (as sent by the frontend) to pks, via the same
-    cached in_bulk() lookup the StreamField blocks use — no extra query."""
+    cached in_bulk() lookup the StreamField blocks use — no extra query.
+    A name can belong to several snippets, one per locale; all of them match."""
     if not names:
         return []
-    by_name = {str(obj): pk for pk, obj in _cached_in_bulk(model).items()}
-    return [by_name[name] for name in names if name in by_name]
+    return [pk for pk, obj in _cached_in_bulk(model).items() if str(obj) in names]
 
 
 def build_news_queryset(get_params):
