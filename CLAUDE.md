@@ -332,6 +332,9 @@ Home") into `salesforce.School`. It runs two ways:
 - **Monthly, on the 8th:** every school, then the Mapbox upload. This also catches
   anything the daily run missed.
 
+Before a merged school is deleted, pages linked to it (live and draft) move to the
+school it was merged into. If there is none, the link goes blank and Sentry gets a message.
+
 `sync_thank_you_notes` matches notes to these rows by name. It can follow a merged
 account only while the old one is in Salesforce's recycle bin (15 days), so the
 school list has to stay fresher than that.
