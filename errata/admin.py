@@ -182,7 +182,6 @@ class ErrataAdmin(ImportExportActionModelAdmin, VersionAdmin):
             'resource',
         ]
         if self._is_content_manager(request):
-            filters.insert(7, 'modified')
             filters.insert(10, 'junk')
         return filters
 

@@ -196,6 +196,7 @@ class ErrataAdminSharedInstanceTest(TestCase):
         # then another request runs get_fieldsets() followed by get_form() using
         # those fieldsets. That mismatch is what produced the "Unknown field(s)
         # specified for Errata" 500s in production.
+        errata_admin.get_form(plain_request, None)
         fieldsets = errata_admin.get_fieldsets(vendor_request, None)
         form_class = errata_admin.get_form(vendor_request, None, fields=flatten_fieldsets(fieldsets))
 
