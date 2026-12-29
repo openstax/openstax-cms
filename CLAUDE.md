@@ -363,6 +363,14 @@ with TTL 0 if the response is per-visitor. Current paths:
 - `donations/thankyounote`: links a thank-you note to the signed-in visitor, if any.
 - `salesforce/download-tracking`: records a signed-in visitor's resource download; 400 without the cookie.
 
+## Sentry
+
+`shared/sentry.py` sets up Sentry when `SENTRY_DSN` is set. `shared/test_sentry.py`
+checks what gets sent, because CI has no DSN. sentry-sdk 3 masks cookies, headers,
+query strings and top-level stack variables. `build_event_mask` covers what it doesn't:
+form fields and values nested in stack variables. The SSO cookie has to be named
+explicitly, because `oxa` doesn't match the SDK's list.
+
 ## Form test receiver
 
 The website learns where to post its renewal, adoption, interest, partner info and gated
