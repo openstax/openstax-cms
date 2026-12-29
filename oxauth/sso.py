@@ -109,7 +109,7 @@ def verified_emails(accounts_user):
     return [
         info['value'].strip()
         for info in accounts_user.get('contact_infos') or []
-        if info.get('type') == 'EmailAddress' and info.get('verified') and info.get('value')
+        if info.get('type') == 'EmailAddress' and info.get('is_verified') and info.get('value')
     ]
 
 

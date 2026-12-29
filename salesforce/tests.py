@@ -116,6 +116,21 @@ class PartnerTest(APITestCase, TestCase):
         response = self.client.get('/apps/cms/api/salesforce/partners/{}/'.format(invalid_partner_id), format='json')
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
+    def test_sync_clears_the_partners_api_and_page_caches(self):
+        command = 'salesforce.management.commands.update_partners'
+        with openstax_vcr.use_cassette('fixtures/vcr_cassettes/partners.yaml'), \
+                patch(f'{command}.invalidate_cloudfront_caches') as invalidate, \
+                patch(f'{command}.request_page_invalidation') as request_page:
+            call_command('update_partners')
+
+        invalidate.assert_called_once_with('salesforce/partners')
+        request_page.assert_called_once_with()
+
+    def test_sync_populates_renamed_assignment_outside_resources_field(self):
+        # Salesforce's own field name (Assignment_outside_resources__c) was always
+        # spelled correctly; only the Django field had the typo, now fixed.
+        self.assertTrue(Partner.objects.filter(assignment_outside_resources=True).exists())
+
 
 class SalesforceTest(LiveServerTestCase, WagtailPageTestCase):
 
@@ -192,13 +207,84 @@ class UpdateSchoolsCommandTest(TestCase):
         school.update(overrides)
         return school
 
-    @patch('salesforce.management.commands.update_schools.Salesforce')
-    def test_update_schools_updates_first_duplicate_salesforce_id(self, salesforce):
+    def setUp(self):
+        module = 'salesforce.management.commands.update_schools.'
+        self.salesforce = self.start_patch(module + 'Salesforce')
+        self.salesforce.return_value.__exit__.return_value = False
+        self.sf = self.salesforce.return_value.__enter__.return_value
+        self.invalidate_pages = self.start_patch(module + 'request_page_invalidation')
+
+    def start_patch(self, target):
+        patcher = patch(target)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    def sync_recent(self, *accounts):
+        self.sf.query_all.return_value = {'records': [
+            self.sf_school(**{'IsDeleted': False, **account}) for account in accounts]}
+        call_command('update_schools', '--days=3')
+
+    def test_recent_sync_reads_changed_and_deleted_accounts(self):
+        self.sync_recent()
+        query = self.sf.query_all.call_args
+        self.assertIn('WHERE SystemModstamp >= LAST_N_DAYS:3', query.args[0])
+        self.assertTrue(query.kwargs['include_deleted'])
+        self.sf.bulk.Account.query.assert_not_called()
+
+    def test_recent_sync_updates_and_creates_schools_and_leaves_the_rest(self):
+        changed = School.objects.create(salesforce_id='001changed', name='Old name')
+        untouched = School.objects.create(salesforce_id='001untouched', name='Untouched')
+
+        self.sync_recent(
+            {'Id': '001changed', 'Name': 'New name', 'Research_Agreement_Start_Date__c': '2026-12-01',
+             'Research_Agreement_End_Date__c': None},
+            {'Id': '001new', 'Name': 'New school', 'Industry': 'K12'},
+        )
+
+        changed.refresh_from_db()
+        self.assertEqual(changed.name, 'New name')
+        self.assertEqual(changed.research_agreement_start_date, datetime.date(2026, 12, 1))
+        self.assertIsNone(changed.research_agreement_end_date)
+        self.assertTrue(School.objects.filter(salesforce_id='001new').exists())
+        self.assertTrue(School.objects.filter(pk=untouched.pk).exists())
+
+    def test_recent_sync_removes_deleted_accounts_and_ones_that_are_not_schools(self):
+        for salesforce_id in ('001merged', '001company', '001home'):
+            School.objects.create(salesforce_id=salesforce_id, name=salesforce_id)
+
+        self.sync_recent(
+            {'Id': '001merged', 'IsDeleted': True},
+            {'Id': '001company', 'Industry': 'Other'},
+            {'Id': '001neverhere', 'Industry': None},
+            {'Id': '001home', 'Name': 'Find Me A Home', 'Industry': None},
+        )
+
+        self.assertEqual(list(School.objects.values_list('salesforce_id', flat=True)), ['001home'])
+
+    def test_every_sync_clears_the_page_cache(self):
+        self.sync_recent()
+        self.invalidate_pages.assert_called_once_with()
+
+    def test_salesforce_failure_changes_nothing(self):
+        School.objects.create(salesforce_id='001school', name='School')
+        self.sf.query_all.side_effect = RuntimeError
+        with self.assertRaises(RuntimeError):
+            call_command('update_schools', '--days=3')
+        self.assertEqual(School.objects.count(), 1)
+        self.invalidate_pages.assert_not_called()
+
+    def test_full_sync_removes_schools_missing_from_salesforce(self):
+        School.objects.create(salesforce_id='001gone', name='Gone')
+        self.sf.bulk.Account.query.return_value = [[self.sf_school(Id='001a')], [self.sf_school(Id='001b')]]
+        call_command('update_schools')
+        self.assertEqual(
+            set(School.objects.values_list('salesforce_id', flat=True)), {'001a', '001b'})
+
+    def test_update_schools_updates_first_duplicate_salesforce_id(self):
         first_school = School.objects.create(salesforce_id='001duplicate', name='First duplicate')
         second_school = School.objects.create(salesforce_id='001duplicate', name='Second duplicate')
 
-        sf = salesforce.return_value.__enter__.return_value
-        sf.bulk.Account.query.return_value = [[self.sf_school()]]
+        self.sf.bulk.Account.query.return_value = [[self.sf_school()]]
 
         call_command('update_schools')
 
