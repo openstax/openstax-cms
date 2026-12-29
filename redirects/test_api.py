@@ -16,6 +16,11 @@ class RedirectLookupTests(TestCase):
         cls.home = Site.objects.get(is_default_site=True).root_page
         cls.page = cls.home.add_child(instance=GeneralPage(title='Moved', slug='old-page', body=[]))
 
+    def setUp(self):
+        # Renames only create redirects for cached sites, and another test's
+        # sites can still be in the cache.
+        Site.clear_site_root_paths_cache()
+
     def lookup(self, path):
         return self.client.get(reverse('redirect_lookup'), {'path': path})
 
