@@ -2,6 +2,7 @@ from datetime import date
 from collections import OrderedDict
 from .models import School, AdoptionOpportunityRecord, Partner, SalesforceForms, ResourceDownload, SavingsNumber
 from rest_framework import serializers
+from . import form_test
 
 
 class SchoolSerializer(serializers.ModelSerializer):
@@ -147,7 +148,6 @@ class PartnerSerializer(serializers.ModelSerializer):
                   'verified_by_instructor',
                   'integrated',
                   'affordability_cost',
-                  'affordability_institutional',
                   'app_available',
                   'adaptivity_adaptive_presentation',
                   'adaptivity_affective_state',
@@ -161,12 +161,11 @@ class PartnerSerializer(serializers.ModelSerializer):
                   'admin_realtime_progress',
                   'admin_shared_students',
                   'admin_syllabus',
-                  'assigment_outside_resources',
+                  'assignment_outside_resources',
                   'assignment_editing',
                   'assignment_multimedia',
                   'assignment_multiple_quantitative',
                   'assignment_pretest',
-                  'address_Longitude',
                   'assignment_scientific_structures',
                   'assignment_summative_assessments',
                   'autonomy_digital_badges',
@@ -239,6 +238,9 @@ class PartnerSerializer(serializers.ModelSerializer):
 
 
 class SalesforceFormsSerializer(serializers.ModelSerializer):
+    def to_representation(self, instance):
+        return {**super().to_representation(instance), **form_test.receiver_urls(form_test.SALESFORCE_FORMS)}
+
     class Meta:
         model = SalesforceForms
         fields = ('oid', 'debug', 'debug_email', 'posting_url', 'adoption_form_posting_url', 'interest_form_posting_url', 'tech_scout_form_posting_url')

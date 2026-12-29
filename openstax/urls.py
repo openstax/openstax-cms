@@ -10,6 +10,7 @@ from wagtail import urls as wagtail_urls
 from . import wagtail_transfer_urls as wagtailtransfer_urls
 from wagtail.documents import urls as wagtaildocs_urls
 from accounts import urls as accounts_urls
+from oxauth import views as oxauth_views
 
 from .api import api_router
 from news.search import search
@@ -21,11 +22,14 @@ from global_settings.views import throw_error, clear_entire_cache, sitemap
 from pages.views import HeadlessUserbarView
 
 admin.site.site_header = 'OpenStax'
+admin.site.login_template = 'oxauth/admin_login.html'
 
 urlpatterns = [
     path('admin/autocomplete/', include(autocomplete_admin_urls)),
     # Must come before the broader 'admin/' include below — Django matches in order.
     path('admin/wagtail-transfer/', include(wagtailtransfer_urls)),
+    path('admin/logout/', oxauth_views.LogoutView.as_view()),
+    path('oxauth/', include('oxauth.urls')),
     path('admin/', include(wagtailadmin_urls)),
 
     path('django-admin/error/', throw_error, name='throw_error'),
