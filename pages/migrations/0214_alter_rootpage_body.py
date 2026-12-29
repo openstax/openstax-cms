@@ -8,7 +8,7 @@ from django.db import migrations
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('pages', '0211_alter_rootpage_body'),
+        ('pages', '0213_backfill_k12_subject'),
     ]
 
     operations = [
