@@ -349,6 +349,13 @@ is the only way they arrive. They are untrusted: `browser_ids(request)` validate
 them and drops bad values. Identity is the account UUID, else the browser ID, else
 the SDK's personless ID. The frontend must not also send these two events.
 
+## Sentry
+
+`shared/sentry.py` sets up Sentry when `SENTRY_DSN` is set. `shared/test_sentry.py`
+checks what gets sent, because CI has no DSN. sentry-sdk 3 masks cookies, headers,
+query strings and stack variables, but not form fields, so `mask_request_body` does
+that. The SSO cookie has to be named explicitly: `oxa` doesn't match the SDK's list.
+
 ## Additional Documentation
 
 - [CMS Editing Documentation](https://openstax.atlassian.net/wiki/spaces/BIT/pages/2193391617/CMS+Editing)
