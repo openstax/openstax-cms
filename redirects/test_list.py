@@ -44,6 +44,17 @@ class RedirectListTests(TestCase):
     def test_filters_combine_with_search_on_the_results_url(self):
         self.assertEqual(self.paths('index_results', q='bio', prefix='/l/'), {'/l/Bio', '/l/bio'})
 
+    def test_site_and_type_are_in_the_export_but_not_the_list(self):
+        url = reverse('wagtailredirects:index')
+        columns = self.client.get(url).context['table'].columns
+        self.assertEqual(
+            list(columns), ['old_path', 'redirect_page', 'recent_clicks', 'created_at']
+        )
+        export = self.client.get(url, {'export': 'csv'})
+        headings = b''.join(export.streaming_content).decode().splitlines()[0].split(',')
+        self.assertIn('Site', headings)
+        self.assertIn('Type', headings)
+
     def test_export_includes_created_date(self):
         response = self.client.get(
             reverse('wagtailredirects:index'), {'export': 'csv', 'prefix': '/r/'}

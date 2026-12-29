@@ -1,5 +1,5 @@
-from wagtail.admin.ui.tables import Column, DateColumn
-from wagtail.contrib.redirects.views import IndexView
+from wagtail.admin.ui.tables import Column, DateColumn, TitleColumn
+from wagtail.contrib.redirects.views import IndexView, RedirectTargetColumn
 
 from .clicks import RECENT_DAYS, SHORT_LINK_PREFIXES, with_recent_clicks
 from .filters import RedirectFilterSet
@@ -14,11 +14,16 @@ def clicks_if_counted(redirect):
 
 class RedirectIndexView(IndexView):
     filterset_class = RedirectFilterSet
+    # Site and type stay in the filters, the export and the edit page
     columns = [
-        *IndexView.columns,
+        TitleColumn(
+            'old_path', label='From', url_name='wagtailredirects:edit',
+            width='38%', sort_key='old_path',
+        ),
+        RedirectTargetColumn('redirect_page', label='To', width='35%'),
         Column(
             'recent_clicks', label=CLICKS_LABEL, accessor=clicks_if_counted,
-            width='10%', sort_key='recent_clicks',
+            width='15%', sort_key='recent_clicks',
         ),
         DateColumn('created_at', label='Created', width='12%', sort_key='created_at'),
     ]
