@@ -353,8 +353,9 @@ the SDK's personless ID. The frontend must not also send these two events.
 
 `shared/sentry.py` sets up Sentry when `SENTRY_DSN` is set. `shared/test_sentry.py`
 checks what gets sent, because CI has no DSN. sentry-sdk 3 masks cookies, headers,
-query strings and stack variables, but not form fields, so `mask_request_body` does
-that. The SSO cookie has to be named explicitly: `oxa` doesn't match the SDK's list.
+query strings and top-level stack variables. `build_event_mask` covers what it doesn't:
+form fields and values nested in stack variables. The SSO cookie has to be named
+explicitly, because `oxa` doesn't match the SDK's list.
 
 ## Form test receiver
 

@@ -3,6 +3,7 @@ import json
 import logging
 from wsgiref.util import setup_testing_defaults
 
+import requests
 import sentry_sdk
 from django.core.wsgi import get_wsgi_application
 from django.http import HttpResponse
@@ -14,8 +15,12 @@ from shared.sentry import init_sentry
 
 
 def crash(request):
-    password = "".join(["local", "-secret"])  # noqa: F841
-    raise ValueError("boom")
+    cookie = request.COOKIES["oxa"]
+    password = cookie[::-1]
+    # Fails inside requests and urllib3, whose frames hold the headers too.
+    requests.get(
+        "http://127.0.0.1:1/", headers={"Cookie": f"oxa={cookie}"}, timeout=len(password)
+    )
 
 
 def log_error(request):
@@ -75,8 +80,14 @@ class SentryTests(SimpleTestCase):
         self.assertNotIn("-secret", json.dumps(event["request"]))
         self.assertEqual(event["request"]["data"]["email"], "a@example.org")
         self.assertEqual(event["request"]["cookies"]["theme"], "dark")
-        frame = event["exception"]["values"][-1]["stacktrace"]["frames"][-1]
-        self.assertIn("Filtered", frame["vars"]["password"])
+        frames = [
+            frame
+            for exception in event["exception"]["values"]
+            for frame in exception["stacktrace"]["frames"]
+        ]
+        [crash_frame] = [frame for frame in frames if frame["function"] == "crash"]
+        self.assertIn("Filtered", crash_frame["vars"]["password"])
+        self.assertNotIn("cookie-secret", json.dumps(event))
 
     def test_logged_exceptions_are_reported(self):
         event = self.request("/log/")
