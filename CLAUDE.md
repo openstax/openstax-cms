@@ -325,7 +325,7 @@ form stays until everyone has switched; a later PR removes it.
 
 Editors manage redirects in Wagtail's redirects app. Our `redirects/` app adds a
 Created column and the link type, created date and near-duplicate filters to the
-list. `redirects/wagtail_hooks.py` registers the list URLs ahead of Wagtail's own, so
+list, and leaves out Wagtail's Site and Type columns. `redirects/wagtail_hooks.py` registers the list URLs ahead of Wagtail's own, so
 `wagtailredirects:index` still reverses correctly.
 
 nginx (`bit-deployment`, `nginx_cms`) sends only `/l/` and `/r/` paths to Django for
