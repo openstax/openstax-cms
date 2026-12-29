@@ -2,9 +2,6 @@ import json
 import os
 import sys
 
-import sentry_sdk
-from sentry_sdk.integrations.django import DjangoIntegration
-
 from dotenv import load_dotenv
 from django.core.exceptions import ImproperlyConfigured
 
@@ -739,13 +736,8 @@ WAGTAILEMBEDS_FINDERS = [
 # locally and in CI. Guarding on the DSN keeps prod behavior identical.
 SENTRY_DSN = os.getenv('SENTRY_DSN')
 if SENTRY_DSN:
-    sentry_sdk.init(
-        dsn=SENTRY_DSN,
-        integrations=[DjangoIntegration()],
-        traces_sample_rate=0.4,  # limit the number of errors sent from production - 40%
-        send_default_pii=True,  # this will send the user id of admin users only to sentry to help with debugging
-        environment=ENVIRONMENT
-    )
+    from shared.sentry import init_sentry
+    init_sentry(SENTRY_DSN, ENVIRONMENT, SSO_COOKIE_NAME)
 
 # --- PostHog (server-side capture) -----------------------------------------
 # Disabled (no-op) whenever POSTHOG_API_KEY is unset — e.g. local dev and CI.
