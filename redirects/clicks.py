@@ -1,6 +1,7 @@
 import logging
 import re
 from datetime import timedelta
+from urllib.parse import urlparse
 
 from django.db import DatabaseError, IntegrityError, transaction
 from django.db.models import F, IntegerField, OuterRef, Subquery, Sum
@@ -28,6 +29,12 @@ def is_click(request):
     return request.method == 'GET' and bool(agent) and not NOT_A_PERSON.search(agent)
 
 
+def find_redirect(request):
+    """The redirect RedirectMiddleware followed, which it doesn't pass on."""
+    path = Redirect.normalise_path(request.get_full_path(), decode_unicode=False)
+    return get_redirect(request, path) or get_redirect(request, urlparse(path).path)
+
+
 def record_click(request):
     # A permanent redirect passes through the middleware twice when the address
     # has no trailing slash (CommonMiddlewareAppendSlashWithoutRedirect).
@@ -36,9 +43,7 @@ def record_click(request):
     request.short_link_click_recorded = True
     try:
         with transaction.atomic():
-            redirect = get_redirect(
-                request, Redirect.normalise_path(request.path, decode_unicode=False)
-            )
+            redirect = find_redirect(request)
             if redirect:
                 add_click(redirect)
     except DatabaseError:
@@ -63,6 +68,7 @@ def add_click(redirect):
 def recent_clicks():
     return ShortLinkClicks.objects.filter(
         redirect=OuterRef('pk'),
+        count__gt=0,
         date__gt=timezone.localdate() - timedelta(days=RECENT_DAYS),
     )
 

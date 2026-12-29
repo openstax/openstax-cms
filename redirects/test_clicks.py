@@ -10,6 +10,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 from wagtail.contrib.redirects.models import Redirect
+from wagtail.models import Site
 
 from .models import ShortLinkClicks
 
@@ -33,6 +34,15 @@ class CountClicksTests(TestCase):
         for path in ('/l/temp', '/l/temp/', '/l/temp?utm_source=email', '/r/perm', '/r/perm/'):
             self.assertIn(self.visit(path).status_code, (301, 302))
         self.assertEqual(self.counts(), {('/l/temp', today): 3, ('/r/perm', today): 2})
+
+    def test_counts_the_redirect_that_was_followed(self):
+        today = timezone.localdate()
+        Redirect.add_redirect('/l/hash', 'https://example.com/plain')
+        Redirect.objects.create(old_path='/l/hash%23tag', redirect_link='https://example.com/tag')
+        Redirect.add_redirect('/l/temp?v=2', 'https://example.com/v2')
+        self.assertEqual(self.visit('/l/hash%23tag')['Location'], 'https://example.com/tag')
+        self.assertEqual(self.visit('/l/temp?v=2')['Location'], 'https://example.com/v2')
+        self.assertEqual(self.counts(), {('/l/hash%23tag', today): 1, ('/l/temp?v=2', today): 1})
 
     def test_bots_and_head_requests_do_not_count(self):
         for agent in ('Googlebot/2.1', 'curl/8.7', 'Slackbot-LinkExpanding 1.0', ''):
@@ -77,6 +87,7 @@ class ClickListTests(TestCase):
         }
         for path, days_ago, count in (
             ('/l/busy', 0, 5), ('/l/busy', 89, 7), ('/l/busy', 90, 100), ('/l/stale', 90, 9),
+            ('/r/unused', 1, 0),
         ):
             ShortLinkClicks.objects.create(
                 redirect=links[path], date=today - timedelta(days=days_ago), count=count
@@ -109,6 +120,11 @@ class ClickListTests(TestCase):
         lines = b''.join(response.streaming_content).decode().splitlines()
         self.assertIn('"Clicks, last 90 days"', lines[0])
         self.assertIn(',12,', lines[1])
+
+    def test_export_does_not_show_uncounted_redirects_as_unused(self):
+        response = self.listing(export='csv', q='old-page')
+        lines = b''.join(response.streaming_content).decode().splitlines()
+        self.assertIn(',-,', lines[1])
 
 
 class ImportClicksTests(TestCase):
@@ -143,6 +159,14 @@ class ImportClicksTests(TestCase):
             dict(ShortLinkClicks.objects.values_list('redirect__old_path', 'count')),
             {'/l/szkół': 5, '/l/bio': 50},
         )
+
+    def test_address_shared_by_two_sites_is_skipped(self):
+        home = Site.objects.get(is_default_site=True).root_page
+        site = Site.objects.create(hostname='other.example.com', root_page=home)
+        Redirect.add_redirect('/l/bio', 'https://example.com/', site=site)
+        out = self.run_import(self.CSV, '--commit')
+        self.assertIn('Skipped 4 clicks on addresses that more than one site redirects: /l/bio', out)
+        self.assertEqual([c.redirect for c in ShortLinkClicks.objects.all()], [self.link])
 
     def test_wrong_columns(self):
         with self.assertRaises(CommandError):

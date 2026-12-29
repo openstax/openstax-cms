@@ -31,3 +31,6 @@ class RedirectIndexView(IndexView):
 
     def get_base_queryset(self):
         return with_recent_clicks(super().get_base_queryset())
+
+    def to_row_dict(self, item):
+        return {**super().to_row_dict(item), 'recent_clicks': clicks_if_counted(item)}
