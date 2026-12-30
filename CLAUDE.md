@@ -252,6 +252,7 @@ the page lists. Titles and names can change without breaking the link.
 - It can't be called `subject`: `pages.Subject` already puts that name on `Page`.
 - The page can sit under a `K12MainPage` or the flex page with the slug `k12`
   (`can_exist_under`). Its address is `/k12/<subject>` under either one.
+  `manage.py move_k12_subject_pages` moves them all to the flex page (`--commit` to write).
 
 ## Page Tree and Addresses
 

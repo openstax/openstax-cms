@@ -1,9 +1,11 @@
 import importlib
 import json
 import uuid
+from io import StringIO
 
 from django.apps import apps
 from django.contrib.auth import get_user_model
+from django.core.management import CommandError, call_command
 from django.test import TestCase
 from django.urls import reverse
 from wagtail.contrib.redirects.models import Redirect
@@ -84,6 +86,48 @@ class K12SubjectPageTests(K12SubjectTestCase):
         self.assertEqual(data['books'], [])
         self.assertEqual(data['student_resource_headers'], [])
         self.assertEqual(data['faculty_resource_headers'], [])
+
+
+class MoveK12SubjectPagesTests(K12SubjectTestCase):
+    def setUp(self):
+        self.k12.slug = 'k12-old'
+        self.k12.save()
+        self.new_k12 = self.home.add_child(instance=FlexPage(title='New K12', slug='k12', layout=[], body=[]))
+        self.draft = self.k12.add_child(instance=K12SubjectPage(
+            title='Biology', slug='k12-biology', live=False, books_heading='Books',
+            books_short_desc='<p>d</p>', adoption_link='https://openstax.org/adoption'))
+
+    def run_command(self, *args):
+        out = StringIO()
+        with self.captureOnCommitCallbacks(execute=True):
+            call_command('move_k12_subject_pages', *args, stdout=out)
+        return out.getvalue()
+
+    def slugs_under(self, parent):
+        return list(Page.objects.get(pk=parent.pk).get_children().values_list('slug', flat=True))
+
+    def test_only_lists_the_moves_without_commit(self):
+        self.assertIn('2 to move', self.run_command())
+        self.assertEqual(self.slugs_under(self.new_k12), [])
+
+    def test_moves_live_and_draft_pages_in_order_and_can_run_again(self):
+        self.assertIn('Moved 2', self.run_command('--commit'))
+        self.assertEqual(self.slugs_under(self.new_k12), ['k12-psychology', 'k12-biology'])
+        self.assertEqual(self.slugs_under(self.k12), [])
+        self.assertEqual(self.get_from_api(self.page).status_code, 200)
+        self.assertFalse(Redirect.objects.exists())
+        self.assertIn('Moved 0', self.run_command('--commit'))
+
+    def test_moves_nothing_when_a_slug_is_taken(self):
+        self.new_k12.add_child(instance=FlexPage(title='Taken', slug='k12-biology', layout=[], body=[]))
+        with self.assertRaisesMessage(CommandError, 'k12-biology is already used'):
+            self.run_command('--commit')
+        self.assertEqual(self.slugs_under(self.new_k12), ['k12-biology'])
+
+    def test_needs_the_current_k12_page(self):
+        self.new_k12.delete()
+        with self.assertRaisesMessage(CommandError, 'Expected one flex page'):
+            self.run_command('--commit')
 
 
 class K12SubjectAdminTests(K12SubjectTestCase):
