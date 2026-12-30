@@ -14,6 +14,7 @@ from openstax.frontend_routes import NEXT_PAGE_TYPES, slug_osweb_loads
 from openstax.preview import FrontendPreviewMixin
 
 
+from pages.merge_tags import FORM_HEADING_TAGS, panel_attrs
 from pages.custom_blocks import FAQBlock, \
     BookProviderBlock
 from pages.shared_blocks import ACCOUNT_AUDIENCE_CHOICES, ASSIGNABLE_BOOK_CONDITION, \
@@ -383,16 +384,16 @@ class FormHeadings(FrontendPreviewMixin, Page):
     content_panels = [
         TitleFieldPanel('title'),
         FieldPanel('adoption_intro_heading'),
-        FieldPanel('adoption_intro_description'),
+        FieldPanel('adoption_intro_description', attrs=panel_attrs(FORM_HEADING_TAGS)),
         FieldPanel('adoption_logged_in_intro_heading'),
-        FieldPanel('adoption_logged_in_intro_description'),
+        FieldPanel('adoption_logged_in_intro_description', attrs=panel_attrs(FORM_HEADING_TAGS)),
         MultiFieldPanel([
             HelpPanel(AUDIENCE_SIZES_HELP),
             PageChooserPanel('adoption_next_page', page_type=NEXT_PAGE_TYPES),
             FieldPanel('adoption_next_page_rules'),
         ], heading='After the adoption form'),
         FieldPanel('interest_intro_heading'),
-        FieldPanel('interest_intro_description'),
+        FieldPanel('interest_intro_description', attrs=panel_attrs(FORM_HEADING_TAGS)),
         MultiFieldPanel([
             HelpPanel(AUDIENCE_SIZES_HELP),
             PageChooserPanel('interest_next_page', page_type=NEXT_PAGE_TYPES),

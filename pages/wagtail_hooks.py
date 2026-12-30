@@ -5,11 +5,12 @@ from django.templatetags.static import static
 from django.urls import path, reverse
 from django.utils.html import format_html
 from wagtail import hooks
-from wagtail.admin import widgets as wagtailadmin_widgets
+from wagtail.admin import messages, widgets as wagtailadmin_widgets
 from wagtail.snippets.models import register_snippet
 from wagtail.snippets.views.snippets import SnippetViewSet
 
-from pages.models import FlexPage, PersonTag
+from pages.merge_tags import FLEX_PAGE_TAGS, FORM_HEADING_TAGS, unusable_tags
+from pages.models import FlexPage, FormHeadings, PersonTag
 from pages.views_promote import promote_to_home_view
 
 
@@ -51,6 +52,32 @@ class PersonTagViewSet(SnippetViewSet):
 
 
 register_snippet(PersonTagViewSet)
+
+
+@hooks.register('insert_editor_js')
+def merge_tags_js():
+    return format_html('<script src="{}"></script>', _versioned('pages/js/merge_tags.js'))
+
+
+@hooks.register('after_create_page')
+@hooks.register('after_edit_page')
+def warn_about_merge_tags(request, page):
+    if isinstance(page, FlexPage):
+        value, tags = page.body.get_prep_value(), FLEX_PAGE_TAGS
+    elif isinstance(page, FormHeadings):
+        value, tags = [
+            page.adoption_intro_heading, page.adoption_intro_description,
+            page.adoption_logged_in_intro_heading, page.adoption_logged_in_intro_description,
+            page.interest_intro_heading, page.interest_intro_description,
+        ], FORM_HEADING_TAGS
+    else:
+        return
+    unusable = unusable_tags(value, tags)
+    if request.method == 'POST' and unusable:
+        messages.warning(request, 'The site can\'t fill in {}. The tags it knows here are {}. Formatting that '
+                                  'covers only part of a tag also breaks it.'.format(
+                                      ', '.join(unusable),
+                                      ', '.join('{{%s}}' % tag['name'] for tag in tags)))
 
 
 @hooks.register('register_admin_urls')

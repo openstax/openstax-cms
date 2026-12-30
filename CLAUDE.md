@@ -134,6 +134,13 @@ key field is `<parent>_ptr`, not `id`. Wagtail's autosave writes new row keys ba
 to `<prefix>-id`, misses, and every autosave re-inserts the new rows on unpublished
 pages. Don't re-enable until Wagtail handles non-`id` keys (upstream issue 14568).
 
+**Merge tags** (`{{first_name|there}}`) are listed in `pages/merge_tags.py` and filled in by os-webview
+(`helpers/merge-tags.ts`), so a new tag needs a change in both repos. A panel with
+`attrs=panel_attrs(...)` offers its tags in the rich text editors inside it
+(`pages/static/pages/js/merge_tags.js`). Two Draftail traps for editor plugins:
+- `window.React` may not be the copy Draftail renders with, so components that use hooks crash. Use a class.
+- Among the command groups, only the first two can go without a label. A third crashes the `/` menu.
+
 ## API
 
 API endpoints documented at: https://github.com/openstax/openstax-cms/wiki/API-Endpoints
