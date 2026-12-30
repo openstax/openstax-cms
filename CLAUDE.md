@@ -274,6 +274,11 @@ sit deeper in the tree.
 Don't rename the slugs `new-subjects`, `openstax-news`, or ones starting with `k12-` or
 ending in `-books` in the admin. The crawler middleware and os-webview look pages up by them.
 
+`pages/templates/page.html` is what crawlers get for most pages, and its
+`get_page_content` tag prints every CharField, TextField and StreamField on the page.
+A new field that holds settings rather than copy goes in that tag's skip list
+(`pages/templatetags/pages_tags.py`).
+
 ## Home Page Workflow (Promote to Home)
 
 The `RootPage` (site root, serves `/`) never moves between environments — it was
