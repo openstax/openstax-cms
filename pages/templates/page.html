@@ -6,23 +6,23 @@
 <html>
 <head>
 
-    <title>{{ page.seo_title|default:page.title }}</title>
-    <meta name="description" content="{{ page.search_description }}">
+    <title>{{ page.seo_title|default:page.title|strip_merge_tags }}</title>
+    <meta name="description" content="{{ page.search_description|strip_merge_tags }}">
     <link rel="canonical" href="{{page.get_full_url}}" />
 
     <meta property="og:url" content="{{page.get_full_url}}" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="OpenStax" />
     <meta property="og:locale" content="en_US" />
-    <meta property="og:title" content="{{ page.seo_title|default:page.title }}" />
-    <meta property="og:description" content="{{ page.search_description }}" />
+    <meta property="og:title" content="{{ page.seo_title|default:page.title|strip_merge_tags }}" />
+    <meta property="og:description" content="{{ page.search_description|strip_merge_tags }}" />
     <meta property="og:image" content="{{ promote_image.url }}" />
-    <meta property="og:image:alt" content="OpenStax: {{ page.seo_title|default:page.title }}" />
+    <meta property="og:image:alt" content="OpenStax: {{ page.seo_title|default:page.title|strip_merge_tags }}" />
 
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:site" content="@OpenStax">
-    <meta name="twitter:title" content="{{ page.seo_title|default:page.title }}">
-    <meta name="twitter:description" content="{{ page.search_description }}">
+    <meta name="twitter:title" content="{{ page.seo_title|default:page.title|strip_merge_tags }}">
+    <meta name="twitter:description" content="{{ page.search_description|strip_merge_tags }}">
     <meta name="twitter:image" content="{{ promote_image.url }}">
     <meta name="twitter:image:alt" content="OpenStax">
 
@@ -31,14 +31,14 @@
     {
       "@context": "https://schema.org",
       "@type": "CollectionPage",
-      "name": "{{ page.title|escapejs }}",
+      "name": "{{ page.title|strip_merge_tags|escapejs }}",
       "url": "{{ page.get_full_url }}",
-      "description": "{{ page.search_description|escapejs }}",
+      "description": "{{ page.search_description|strip_merge_tags|escapejs }}",
       "isPartOf": {"@type": "WebSite", "name": "OpenStax", "url": "https://openstax.org"},
       "publisher": {"@type": "EducationalOrganization", "name": "OpenStax", "url": "https://openstax.org"},
       "breadcrumb": {"@type": "BreadcrumbList", "itemListElement": [
         {"@type": "ListItem", "position": 1, "name": "K12", "item": "https://openstax.org/k12"},
-        {"@type": "ListItem", "position": 2, "name": "{{ page.title|escapejs }}", "item": "{{ page.get_full_url }}"}
+        {"@type": "ListItem", "position": 2, "name": "{{ page.title|strip_merge_tags|escapejs }}", "item": "{{ page.get_full_url }}"}
       ]}
     }
     </script>
@@ -48,7 +48,7 @@
 {% block content %}
 {% get_page_content page as page_content %}
 <div>
-    <h1>{{ page.seo_title|default:page.title }}</h1>
+    <h1>{{ page.seo_title|default:page.title|strip_merge_tags }}</h1>
     {% for item in page_content %}
         <div class="field-{{ item.name }}">
             {% if item.type == 'RichTextField' %}

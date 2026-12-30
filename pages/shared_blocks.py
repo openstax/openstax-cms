@@ -194,7 +194,7 @@ def id_config_block():
     )
 
 
-AUDIENCE_CONDITION_CHOICES = [
+ACCOUNT_AUDIENCE_CHOICES = [
     ('role:anonymous', 'Role — Signed out'),
     ('role:student', 'Role — Student'),
     ('role:instructor', 'Role — Instructor (verified)'),
@@ -203,6 +203,19 @@ AUDIENCE_CONDITION_CHOICES = [
     ('status:pending', 'Status — Instructor verification pending'),
     ('school:assignable', 'School — Already uses Assignable'),
     ('adopter:yes', 'Adoption — Already adopted a book'),
+]
+
+# The frontend works these out from a submitted form, so they apply signed out too.
+LEVEL_CHOICES = [
+    ('level:higher_ed', 'Higher education'),
+    ('level:k12', 'K12'),
+]
+ASSIGNABLE_BOOK_CONDITION = 'book:assignable'
+
+AUDIENCE_CONDITION_CHOICES = ACCOUNT_AUDIENCE_CHOICES + [
+    (slug, 'Form answer — {}'.format(label)) for slug, label in LEVEL_CHOICES
+] + [
+    (ASSIGNABLE_BOOK_CONDITION, 'Form answer — Picked a book available in Assignable'),
 ]
 
 
@@ -247,7 +260,8 @@ def rendering_condition_block():
     return RenderingConditionBlock(
         help_text='Audience(s) that must be true for this block to render, eg: only for signed-out '
                    'visitors or verified instructors. Leave empty to always render. Selecting several '
-                   'renders the block for any of them.'
+                   'renders the block for any of them. Form answers only apply on the page someone lands '
+                   'on right after sending the adoption or interest form.'
     )
 
 
