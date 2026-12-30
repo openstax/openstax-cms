@@ -1,5 +1,6 @@
 from django.db import models
-from wagtail.admin.panels import FieldPanel, TitleFieldPanel
+from wagtail import blocks
+from wagtail.admin.panels import FieldPanel, MultiFieldPanel, TitleFieldPanel
 from wagtail.admin.widgets.slug import SlugInput
 from wagtail.fields import RichTextField, StreamField
 from wagtail.models import Page
@@ -11,6 +12,7 @@ from openstax.preview import FrontendPreviewMixin
 
 from pages.custom_blocks import FAQBlock, \
     BookProviderBlock
+from pages.shared_blocks import RenderingConditionBlock
 
 
 
@@ -217,6 +219,60 @@ class PrintOrder(FrontendPreviewMixin, Page):
     max_count = 1
 
 
+NEXT_PAGE_HELP = 'Where people go after they submit this form. Leave blank to send them to the partners page.'
+
+NEXT_PAGE_RULES_HELP = (
+    'Send some audiences somewhere else. Rules are checked from top to bottom and the first match wins. '
+    'Signed-out visitors only match "Role \u2014 Signed out". If no rule matches, the default page is used.'
+)
+
+
+def next_page_field():
+    return models.ForeignKey(
+        'wagtailcore.Page',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='+',
+        help_text=NEXT_PAGE_HELP,
+    )
+
+
+def next_page_rules_field():
+    return StreamField([
+        ('rule', blocks.StructBlock([
+            ('audience', RenderingConditionBlock(
+                required=True,
+                help_text='Who this rule applies to. Selecting several matches any of them.')),
+            ('page', blocks.PageChooserBlock(required=True)),
+        ])),
+    ], blank=True, use_json_field=True, default=[], help_text=NEXT_PAGE_RULES_HELP)
+
+
+def public_path(page):
+    """Site-relative address of a page anyone can visit, otherwise None."""
+    if page is None or not page.live or page.get_view_restrictions().exists():
+        return None
+    url_parts = page.specific.get_url_parts()
+    if url_parts is None or url_parts[2] is None:
+        return None
+    # RootPage reports its address as ''
+    return url_parts[2] or '/'
+
+
+def next_page_config(default_page, rules):
+    config = {'default': public_path(default_page), 'rules': []}
+    for rule in rules:
+        url = public_path(rule.value['page'])
+        if url:
+            audience = rule.block.child_blocks['audience']
+            config['rules'].append({
+                'conditions': audience.get_api_representation(rule.value['audience']),
+                'url': url,
+            })
+    return config
+
+
 class FormHeadings(FrontendPreviewMixin, Page):
     LOGGED_IN_HELP = (
         'Optional. Shown to logged-in users instead of the default. '
@@ -233,6 +289,10 @@ class FormHeadings(FrontendPreviewMixin, Page):
     )
     interest_intro_heading = models.CharField(max_length=255)
     interest_intro_description = RichTextField()
+    adoption_next_page = next_page_field()
+    adoption_next_page_rules = next_page_rules_field()
+    interest_next_page = next_page_field()
+    interest_next_page_rules = next_page_rules_field()
     promote_image = models.ForeignKey(
         'wagtailimages.Image',
         null=True,
@@ -241,7 +301,17 @@ class FormHeadings(FrontendPreviewMixin, Page):
         related_name='+'
     )
 
+    @property
+    def adoption_next(self):
+        return next_page_config(self.adoption_next_page, self.adoption_next_page_rules)
+
+    @property
+    def interest_next(self):
+        return next_page_config(self.interest_next_page, self.interest_next_page_rules)
+
     api_fields = [
+        APIField('adoption_next'),
+        APIField('interest_next'),
         APIField('adoption_intro_heading'),
         APIField('adoption_intro_description', serializer=ExpandedRichTextField()),
         APIField('adoption_logged_in_intro_heading'),
@@ -259,8 +329,17 @@ class FormHeadings(FrontendPreviewMixin, Page):
         FieldPanel('adoption_intro_description'),
         FieldPanel('adoption_logged_in_intro_heading'),
         FieldPanel('adoption_logged_in_intro_description'),
+        MultiFieldPanel([
+            FieldPanel('adoption_next_page'),
+            FieldPanel('adoption_next_page_rules'),
+        ], heading='After the adoption form'),
         FieldPanel('interest_intro_heading'),
-        FieldPanel('interest_intro_description')
+        FieldPanel('interest_intro_description'),
+        MultiFieldPanel([
+            FieldPanel('interest_next_page'),
+            FieldPanel('interest_next_page_rules'),
+        ], heading='After the interest form',
+            help_text='The K12 pages embed the interest form, so these settings apply there too.'),
     ]
 
     promote_panels = [

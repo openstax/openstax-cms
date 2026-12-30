@@ -3,7 +3,14 @@ from wagtail.fields import StreamField, RichTextField
 from wagtail.rich_text import RichText
 from django.db.models import CharField, TextField
 
+from openstax.middleware import CommonMiddlewareOpenGraphRedirect
+
 register = template.Library()
+
+
+@register.filter
+def strip_merge_tags(value):
+    return CommonMiddlewareOpenGraphRedirect.strip_placeholders(str(value or ''))
 
 def extract_content(value):
     """
@@ -101,7 +108,9 @@ def get_page_content(context, page):
                           'content_type', 'owner', 'seo_title', 'search_description', 'slug', 'title',
                           'locked', 'locked_at', 'locked_by', 'latest_revision_created_at',
                           'live_revision', 'url_path', 'content_type_id', 'owner_id',
-                          'locked_by_id', 'live_revision_id', 'generic_comments', 'wagtail_admin_comments']:
+                          'locked_by_id', 'live_revision_id', 'generic_comments', 'wagtail_admin_comments',
+                          # form routing settings, which can name unpublished pages
+                          'adoption_next_page_rules', 'interest_next_page_rules']:
             continue
         
         # Check field types we want to render
@@ -113,7 +122,7 @@ def get_page_content(context, page):
                 if value:
                     try:
                         # Extract text content recursively
-                        extracted_text = extract_content(value)
+                        extracted_text = strip_merge_tags(extract_content(value))
                         
                         # Determine type for template rendering
                         # Treat StreamField as RichTextField because extract_content returns raw HTML for RichBlocks

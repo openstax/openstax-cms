@@ -485,6 +485,54 @@ class TestOpenGraphMiddleware(TestCase):
         self.assertNotContains(response, 'first_name')
         self.assertNotContains(response, 'school}}')
 
+    def test_snapshot_shows_merge_tag_fallbacks(self):
+        self._form_headings(
+            adoption_intro_heading='Welcome, {{first_name|there}}',
+            adoption_intro_description='<p>{{ school | your school }} uses {{books}}.</p>',
+        )
+        response = self.client.get('/adoption')
+        self.assertContains(response, '<title>Welcome, there</title>')
+        self.assertContains(response, '<p>your school uses .</p>')
+        self.assertNotContains(response, '{{')
+
+    def _tagged_flex_page(self, slug):
+        page = FlexPage(
+            title='Hi {{first_name|friend}}', slug=slug,
+            search_description='For {{school|your school}}',
+            body=json.dumps([{'type': 'section', 'value': {'content': [
+                {'type': 'text', 'value': '<p>Thanks, {{first_name|there}} {{last_name}}! {{books}}</p>'},
+                {'type': 'html', 'value': '<div>{{school|your school}}</div>'},
+            ], 'config': []}}]),
+        )
+        self.homepage.add_child(instance=page)
+        return page
+
+    def _assert_fallbacks(self, response):
+        self.assertContains(response, 'Thanks, there !')
+        self.assertContains(response, '<div>your school</div>')
+        self.assertContains(response, '<title>Hi friend</title>')
+        self.assertContains(response, 'content="For your school"')
+        self.assertNotContains(response, '{{')
+
+    def test_flex_page_snapshot_shows_merge_tag_fallbacks(self):
+        self._tagged_flex_page('thank-you')
+        Site.objects.filter(is_default_site=True).update(root_page=self.homepage)
+        Site.clear_site_root_paths_cache()
+        self._assert_fallbacks(self.client.get('/thank-you/'))
+
+    def test_middleware_served_flex_page_shows_merge_tag_fallbacks(self):
+        self._tagged_flex_page('k12-thank-you')
+        self._assert_fallbacks(self.client.get('/k12/thank-you'))
+
+    def test_meta_only_snapshot_shows_merge_tag_fallbacks(self):
+        self.homepage.seo_title = 'Hello {{first_name|there}}'
+        self.homepage.search_description = 'Books {{books}}'
+        self.homepage.save()
+        response = self.client.get('/')
+        self.assertContains(response, '<title>Hello there</title>')
+        self.assertContains(response, 'content="Books "')
+        self.assertNotContains(response, '{{')
+
     def test_adoption_falls_through_when_form_headings_missing(self):
         """With no FormHeadings record there is nothing to build a snapshot
         from, so the request must fall through rather than serve empty tags.
