@@ -356,6 +356,17 @@ form stays until everyone has switched; a later PR removes it.
   with their Accounts match and the roles they still need. Run it before
   turning the flag on in an environment.
 
+## Audiences
+
+`pages/audiences.py` lists the audience slugs editors pick for block rendering conditions,
+next-page rules on the adoption and interest forms, and `SiteBanner.audience`. os-webview
+matches them against the visitor's segments from sfapi's `/api/v1/personalization`, so a
+slug must mean the same thing in all three repos. `adopter:renewal_due` includes everyone
+in `adopter:lapsed`. A `level:` slug comes from a submitted form's answer when there is one,
+otherwise from the school of a signed-in non-student. `book:assignable` comes only from a
+form, so it is offered for blocks and next-page rules and not for banners.
+`SiteBanner.purpose` is os-webview's analytics nudge type, so a new purpose needs a change there too.
+
 ## Redirects
 
 Editors manage redirects in Wagtail's redirects app. Our `redirects/` app adds a

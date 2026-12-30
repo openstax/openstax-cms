@@ -17,8 +17,8 @@ from openstax.preview import FrontendPreviewMixin
 from pages.merge_tags import FORM_HEADING_TAGS, panel_attrs
 from pages.custom_blocks import FAQBlock, \
     BookProviderBlock
-from pages.shared_blocks import ACCOUNT_AUDIENCE_CHOICES, ASSIGNABLE_BOOK_CONDITION, \
-    LEVEL_CHOICES, RenderingConditionBlock
+from pages.audiences import ACCOUNT_AUDIENCE_CHOICES, LEVEL_CHOICES
+from pages.shared_blocks import ASSIGNABLE_BOOK_CONDITION, RenderingConditionBlock
 
 
 
@@ -258,7 +258,8 @@ class NextPageRuleBlock(blocks.StructBlock):
     level = blocks.ChoiceBlock(
         choices=LEVEL_CHOICES,
         required=False,
-        help_text='From the role or school type they gave on the form.')
+        help_text='From the role or school type they gave on the form. Without that, from the school '
+                  'of a signed-in person who is not a student.')
     assignable_book = blocks.BooleanBlock(
         required=False,
         label='Only if they picked at least one book available in Assignable')
