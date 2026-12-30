@@ -154,8 +154,9 @@ class FlexPage(RootPage):
 
     content_panels = [
         FieldPanel('body', help_text=(
-            'Text can include merge tags for the signed-in visitor: {{first_name}}, {{last_name}}, '
-            '{{school}} and {{books}}. Add a fallback after a pipe, eg {{first_name|there}}. '
+            'Text can include merge tags: {{first_name}}, {{last_name}}, {{school}} and {{books}}. '
+            'Names and school come from the form the visitor just sent, or from their account. '
+            'Books come from the form. Add a fallback after a pipe, eg {{first_name|there}}. '
             'A tag with no value and no fallback shows nothing.'
         )) if getattr(panel, 'field_name', None) == 'body' else panel
         for panel in RootPage.content_panels

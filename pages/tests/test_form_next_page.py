@@ -1,9 +1,11 @@
 import json
 
 from django.test import TestCase
+from wagtail.blocks.struct_block import StructBlockValidationError
 from wagtail.models import Page, PageViewRestriction, Site
 
 from pages.models import FlexPage, FormHeadings, GeneralPage, RootPage
+from pages.shared_blocks import ACCOUNT_AUDIENCE_CHOICES
 
 NOTHING = {'default': None, 'rules': []}
 
@@ -26,8 +28,10 @@ class FormNextPageTests(TestCase):
         cls.plain_child = cls.plain.add_child(instance=Page(title='Child', slug='child'))
         cls.general = cls.plain.add_child(instance=GeneralPage(title='General', slug='general', body=[]))
 
-    def rule(self, page, *audience):
-        return {'type': 'rule', 'value': {'audience': list(audience), 'page': page.pk}}
+    def rule(self, page, *audience, level='', assignable_book=False):
+        return {'type': 'rule', 'value': {
+            'audience': list(audience), 'level': level,
+            'assignable_book': assignable_book, 'page': page.pk}}
 
     def save(self, default=None, rules=(), form='adoption'):
         setattr(self.headings, f'{form}_next_page', default)
@@ -49,14 +53,53 @@ class FormNextPageTests(TestCase):
         self.assertEqual(self.api('interest_next'), {'default': '/thanks', 'rules': []})
         self.assertEqual(self.api(), NOTHING)
 
+    def test_every_filled_condition_is_its_own_group(self):
+        self.save(rules=[self.rule(
+            self.thanks, 'role:instructor', 'status:verified', level='level:k12', assignable_book=True)])
+        self.assertEqual(self.api()['rules'], [{
+            'conditions': ['role:instructor,status:verified', 'level:k12', 'book:assignable'],
+            'url': '/thanks'}])
+
+    def test_each_condition_works_alone(self):
+        self.save(rules=[
+            self.rule(self.thanks, 'role:student'),
+            self.rule(self.thanks, level='level:higher_ed'),
+            self.rule(self.thanks, assignable_book=True),
+        ])
+        self.assertEqual([rule['conditions'] for rule in self.api()['rules']],
+                         [['role:student'], ['level:higher_ed'], ['book:assignable']])
+
+    def test_stored_rule_without_conditions_is_left_out(self):
+        self.save(rules=[self.rule(self.thanks)])
+        self.assertEqual(self.api(), NOTHING)
+
+    def rule_errors(self, **conditions):
+        block = FormHeadings._meta.get_field('adoption_next_page_rules').stream_block.child_blocks['rule']
+        value = block.to_python(self.rule(self.thanks, **conditions)['value'])
+        try:
+            block.clean(value)
+        except StructBlockValidationError as error:
+            return list(error.non_block_errors)
+        return []
+
+    def test_rule_needs_at_least_one_condition(self):
+        self.assertIn('Choose an audience or a level', str(self.rule_errors()))
+        self.assertEqual(self.rule_errors(level='level:k12'), [])
+        self.assertEqual(self.rule_errors(assignable_book=True), [])
+
+    def test_rule_audience_offers_account_choices_only(self):
+        block = FormHeadings._meta.get_field('interest_next_page_rules').stream_block.child_blocks['rule']
+        offered = [slug for slug, _label in block.child_blocks['audience'].field.choices]
+        self.assertEqual(offered, [slug for slug, _label in ACCOUNT_AUDIENCE_CHOICES])
+
     def test_rules_keep_their_order_and_join_the_audience(self):
         self.save(default=self.thanks, rules=[
             self.rule(self.nested, 'role:instructor', 'status:verified'),
             self.rule(self.thanks, 'role:anonymous'),
         ])
         self.assertEqual(self.api(), {'default': '/thanks', 'rules': [
-            {'conditions': 'role:instructor,status:verified', 'url': '/instructors'},
-            {'conditions': 'role:anonymous', 'url': '/thanks'},
+            {'conditions': ['role:instructor,status:verified'], 'url': '/instructors'},
+            {'conditions': ['role:anonymous'], 'url': '/thanks'},
         ]})
 
     def test_non_flex_pages_keep_their_own_address(self):
@@ -78,7 +121,7 @@ class FormNextPageTests(TestCase):
             self.rule(self.plain, 'role:admin'),
         ])
         self.assertEqual(self.api(), {
-            'default': None, 'rules': [{'conditions': 'role:admin', 'url': '/plain/'}]})
+            'default': None, 'rules': [{'conditions': ['role:admin'], 'url': '/plain/'}]})
 
     def test_unpublished_page_is_left_out(self):
         self.nested.unpublish()

@@ -1,10 +1,12 @@
 from django.db import models
+from django.forms.utils import ErrorList
 from wagtail import blocks
 from wagtail.admin.panels import FieldPanel, MultiFieldPanel, TitleFieldPanel
 from wagtail.admin.widgets.slug import SlugInput
 from wagtail.fields import RichTextField, StreamField
 from wagtail.models import Page
 from wagtail.api import APIField
+from wagtail.blocks.struct_block import StructBlockValidationError
 
 from openstax.api_fields import ExpandedRichTextField
 from openstax.preview import FrontendPreviewMixin
@@ -12,7 +14,8 @@ from openstax.preview import FrontendPreviewMixin
 
 from pages.custom_blocks import FAQBlock, \
     BookProviderBlock
-from pages.shared_blocks import RenderingConditionBlock
+from pages.shared_blocks import ACCOUNT_AUDIENCE_CHOICES, ASSIGNABLE_BOOK_CONDITION, \
+    LEVEL_CHOICES, RenderingConditionBlock
 
 
 
@@ -222,9 +225,44 @@ class PrintOrder(FrontendPreviewMixin, Page):
 NEXT_PAGE_HELP = 'Where people go after they submit this form. Leave blank to send them to the partners page.'
 
 NEXT_PAGE_RULES_HELP = (
-    'Send some audiences somewhere else. Rules are checked from top to bottom and the first match wins. '
-    'Signed-out visitors only match "Role \u2014 Signed out". If no rule matches, the default page is used.'
+    'Send some people somewhere else. A rule matches when everything you fill in matches. '
+    'Rules are checked from top to bottom and the first match wins. Signed-out visitors can match '
+    'Level and Assignable book, but the only audience they match is "Role \u2014 Signed out". '
+    'If no rule matches, the default page is used.'
 )
+
+
+def rule_conditions(value):
+    """Groups that must all match. A comma inside a group means any of them."""
+    groups = [
+        ','.join(value.get('audience') or []),
+        value.get('level'),
+        ASSIGNABLE_BOOK_CONDITION if value.get('assignable_book') else '',
+    ]
+    return [group for group in groups if group]
+
+
+class NextPageRuleBlock(blocks.StructBlock):
+    audience = RenderingConditionBlock(
+        choices=ACCOUNT_AUDIENCE_CHOICES,
+        help_text='From their account. Selecting several matches any of them.')
+    level = blocks.ChoiceBlock(
+        choices=LEVEL_CHOICES,
+        required=False,
+        help_text='From the role or school type they gave on the form.')
+    assignable_book = blocks.BooleanBlock(
+        required=False,
+        label='Only if they picked at least one book available in Assignable')
+    page = blocks.PageChooserBlock(required=True)
+
+    def clean(self, value):
+        value = super().clean(value)
+        if not rule_conditions(value):
+            raise StructBlockValidationError(non_block_errors=ErrorList([
+                'Choose an audience or a level, or tick the Assignable book box. '
+                'To send everyone to one page, use the default page instead.'
+            ]))
+        return value
 
 
 def next_page_field():
@@ -240,12 +278,7 @@ def next_page_field():
 
 def next_page_rules_field():
     return StreamField([
-        ('rule', blocks.StructBlock([
-            ('audience', RenderingConditionBlock(
-                required=True,
-                help_text='Who this rule applies to. Selecting several matches any of them.')),
-            ('page', blocks.PageChooserBlock(required=True)),
-        ])),
+        ('rule', NextPageRuleBlock()),
     ], blank=True, use_json_field=True, default=[], help_text=NEXT_PAGE_RULES_HELP)
 
 
@@ -263,13 +296,10 @@ def public_path(page):
 def next_page_config(default_page, rules):
     config = {'default': public_path(default_page), 'rules': []}
     for rule in rules:
+        conditions = rule_conditions(rule.value)
         url = public_path(rule.value['page'])
-        if url:
-            audience = rule.block.child_blocks['audience']
-            config['rules'].append({
-                'conditions': audience.get_api_representation(rule.value['audience']),
-                'url': url,
-            })
+        if conditions and url:
+            config['rules'].append({'conditions': conditions, 'url': url})
     return config
 
 
