@@ -1,8 +1,11 @@
 from wagtail.admin.ui.tables import Column, DateColumn, TitleColumn
-from wagtail.contrib.redirects.views import IndexView, RedirectTargetColumn
+from wagtail.contrib.redirects.views import (
+    CreateView, EditView, IndexView, RedirectTargetColumn,
+)
 
 from .clicks import RECENT_DAYS, SHORT_LINK_PREFIXES, with_recent_clicks
 from .filters import RedirectFilterSet
+from .forms import RedirectForm
 
 CLICKS_LABEL = f'Clicks, last {RECENT_DAYS} days'
 
@@ -39,3 +42,11 @@ class RedirectIndexView(IndexView):
 
     def to_row_dict(self, item):
         return {**super().to_row_dict(item), 'recent_clicks': clicks_if_counted(item)}
+
+
+class RedirectCreateView(CreateView):
+    form_class = RedirectForm
+
+
+class RedirectEditView(EditView):
+    form_class = RedirectForm
