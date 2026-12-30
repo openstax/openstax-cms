@@ -385,7 +385,7 @@ else:
 #
 # Matching on these fields requires them to be unique per locale; the
 # corresponding UniqueConstraints live on the snippet models in
-# snippets/models.py (Role checks in clean() instead). The four singleton snippets
+# snippets/models.py (added in a snippets migration). The four singleton snippets
 # (NoWebinarMessage, AmazonBookBlurb, ContentWarning, RequireLoginMessage)
 # have no natural name field, so they are matched by locale alone — one row
 # per locale, enforced by a unique constraint on `locale`.

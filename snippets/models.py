@@ -217,6 +217,11 @@ class Role(TranslatableMixin, models.Model):
                   'that can be either, and the site goes by the school type.'
     )
 
+    class Meta(TranslatableMixin.Meta):
+        constraints = [
+            models.UniqueConstraint(fields=['display_name', 'locale'], name='unique_role_display_name_per_locale'),
+        ]
+
     api_fields = ('display_name',
                   'salesforce_name',
                   'level')
@@ -229,8 +234,7 @@ class Role(TranslatableMixin, models.Model):
 
     def clean(self):
         super().clean()
-        # wagtail-transfer matches roles on display_name. Checked here rather than by a
-        # constraint so the migration can't fail on rows that already share a name.
+        # The admin form leaves out locale, so Django skips the constraint and saving would be a 500
         locale_id = self.locale_id or Locale.get_default().pk
         if Role.objects.filter(display_name=self.display_name, locale_id=locale_id).exclude(pk=self.pk).exists():
             raise ValidationError({'display_name': 'Another role already has this display name.'})
