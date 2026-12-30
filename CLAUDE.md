@@ -337,10 +337,10 @@ CloudFront keeps a 200 for a year, so saving or deleting a redirect and publishi
 unpublishing a page all invalidate this path.
 
 A redirect is only followed when nothing is at its address. `redirects/forms.py`
-rejects an address where os-webview already shows something, and a redirect with
-no destination. It covers the add and edit forms. Wagtail's CSV import builds its own
-form, so imported rows skip these checks. The routes it knows about are copied from
-os-webview's `page-routes.tsx`, so a new route there without a CMS page needs adding here.
+rejects an address where a live page already shows, and a redirect with no
+destination. It covers the add and edit forms. Wagtail's CSV import builds its own form,
+so imported rows skip these checks. Built-in os-webview routes such as `/adoption` have
+no CMS page and aren't checked; the form's help text asks editors to open the address first.
 
 `redirects/middleware.py` handles `/l/` and `/r/` links. It counts clicks per day in
 `ShortLinkClicks` (GETs that don't look like bots), which the list shows as "Clicks,

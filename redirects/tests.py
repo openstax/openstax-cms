@@ -72,16 +72,6 @@ class RedirectFormTests(TestCase):
                 self.assertRejected(self.submit(path), 'see the live page')
         self.assertFalse(Redirect.objects.exists())
 
-    def test_website_pages_outside_the_cms_are_rejected(self):
-        for path in (
-            '/adoption', '/adoption/old', '/separatemap', '/renewal-form', '/campaign',
-            '/confirmation', '/privacy', '/errata/1', '/general/old', '/blog/latest',
-            '/blog/explore/subjects/Math', '/details', '/details/old-book', '/books/old-book',
-            '/press',
-        ):
-            with self.subTest(path=path):
-                self.assertRejected(self.submit(path), 'already has a page at this address')
-
     def test_only_the_chosen_site_is_checked(self):
         other_home = self.home.get_parent().add_child(
             instance=RootPage(title='Other', slug='other-home')

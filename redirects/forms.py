@@ -11,32 +11,6 @@ from pages.models import FlexPage
 
 SITE_TYPED_INTO_PATH = re.compile(r'^/?(www\.)?openstax\.org(?=/)', re.IGNORECASE)
 
-# Addresses os-webview answers without a CMS page of that name, from its
-# page-routes.tsx. Nothing links the two repos, so keep them in sync by hand.
-#
-# These answer everything below them too
-WEBSITE_SECTIONS = {
-    'adopters', 'adoption', 'campaign', 'confirmation', 'errata', 'general', 'home',
-    'institutional-partnership-application', 'interest', 'renewal-form', 'separatemap',
-}
-WEBSITE_PAGES = {
-    'accessibility-statement', 'careers', 'license', 'privacy', 'privacy-policy', 'tos',
-    *SLUG_MISMATCHES,
-}
-
-
-def is_website_route(path):
-    first, *rest = path.strip('/').split('/')
-    if first in WEBSITE_SECTIONS or (first in WEBSITE_PAGES and not rest):
-        return True
-    if first == 'blog':
-        # Below the blog, only a missing post looks for a redirect
-        return len(rest) != 1 or rest == ['latest']
-    if first == 'details':
-        return len(rest) != 2 or rest[0] != 'books'
-    # /books/x goes to /details/books/x
-    return first in ('books', 'textbooks') and bool(rest)
-
 
 def live_pages(site):
     pages = Page.objects.live().filter(depth__gte=2).defer_streamfields()
@@ -87,7 +61,8 @@ class RedirectForm(WagtailRedirectForm):
         super().__init__(*args, **kwargs)
         self.fields['old_path'].help_text = (
             'The old address, such as /old-page. For a short link, start with /l/ or /r/ '
-            '(/l/new-link). Only short links have their clicks counted.'
+            '(/l/new-link). Only short links have their clicks counted. For any other address, '
+            'open it on the website first: the redirect only works if you see "no page here".'
         )
 
     def clean_old_path(self):
@@ -112,9 +87,4 @@ class RedirectForm(WagtailRedirectForm):
             self.add_error('old_path', (
                 f'Visitors to this address see the live page "{page.title}", so they would '
                 'never be redirected. Unpublish that page or change its slug first.'
-            ))
-        elif is_website_route(path):
-            self.add_error('old_path', (
-                'The website already has a page at this address, so visitors would never be '
-                'redirected.'
             ))
