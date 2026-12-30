@@ -11,7 +11,7 @@ from django.conf import settings
 from ua_parser import user_agent_parser
 from html import unescape
 from urllib.parse import unquote, urlsplit, urlunsplit
-from wagtail.models import Locale, Page
+from wagtail.models import Locale, Page, Site
 from wagtail.rich_text import expand_db_html
 
 from api.models import FeatureFlag
@@ -23,7 +23,7 @@ from openstax.frontend_routes import (
 from openstax.functions import build_image_url
 from news.models import NewsArticle, NewsIndex
 from pages.models import (
-    Supporters, PrivacyPolicy, K12Subject, Subject, Subjects, RootPage, FlexPage,
+    Supporters, PrivacyPolicy, K12Subject, Subject, Subjects, RootPage, FlexPage, GeneralPage,
 )
 
 
@@ -150,6 +150,10 @@ class CommonMiddlewareOpenGraphRedirect(CommonMiddleware):
                         template = self.build_template(
                             instance, full_url, was_remapped, request)
                         return HttpResponse(template)
+
+                    page = self.page_below_a_section(route)
+                    if page:
+                        return page.serve(request).render()
         return self.get_response(request)
 
     def get_page(self, url_path, page_slug, was_remapped=False):
@@ -196,6 +200,23 @@ class CommonMiddlewareOpenGraphRedirect(CommonMiddleware):
                     slug='subjects')
         else:
             return self.page_by_slug(page_slug, was_remapped)
+
+    def page_below_a_section(self, route):
+        """ The page whose address is /<slug> though it sits deeper in the tree.
+
+            Wagtail finds pages by their place in the tree, so it would 404.
+            Pages directly under the home page are left to Wagtail.
+        """
+        site = Site.objects.filter(is_default_site=True).select_related('root_page').first()
+        if not site or not route or '/' in route:
+            return None
+        pages = self.live_public(Page.objects).filter(
+            slug=route, locale=Locale.get_default(), depth__gt=site.root_page.depth + 1,
+        ).descendant_of(site.root_page).type(FlexPage, GeneralPage)
+        for page in pages.specific():
+            if page.get_url_parts()[2] == f'/{route}':
+                return page
+        return None
 
     def frontend_only_response(self, route, full_url):
         """ Crawler snapshot for a route osweb serves from the SPA with no CMS

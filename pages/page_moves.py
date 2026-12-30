@@ -12,7 +12,9 @@ def address(page):
 
 
 def addresses(page):
-    return {p.pk: address(p) for p in page.get_descendants(inclusive=True).specific()}
+    """Each page's site and path, so a move to another site counts as a change."""
+    return {p.pk: ''.join((p.get_url_parts() or ('', '', ''))[1:])
+            for p in page.get_descendants(inclusive=True).specific()}
 
 
 @transaction.atomic

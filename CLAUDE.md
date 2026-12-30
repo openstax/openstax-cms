@@ -267,6 +267,10 @@ command (`--commit` to write). District portals, Texas, Campaign pages and Older
 folders: unpublished pages that only hold others. Deleting one deletes the pages inside it.
 Both move commands use `pages/page_moves.py`, which stops if an address would change.
 
+Wagtail itself finds pages by tree path, and crawlers get pages from the CMS. The crawler
+middleware's `page_below_a_section` is what serves `/<slug>` for flex and general pages that
+sit deeper in the tree.
+
 Don't rename the slugs `new-subjects`, `openstax-news`, or ones starting with `k12-` or
 ending in `-books` in the admin. The crawler middleware and os-webview look pages up by them.
 

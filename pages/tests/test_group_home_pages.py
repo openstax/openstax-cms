@@ -4,9 +4,10 @@ from unittest import mock
 from django.core.management import CommandError, call_command
 from django.test import TestCase
 from wagtail.contrib.redirects.models import Redirect
-from wagtail.models import Page, Site
+from wagtail.models import Page, PageViewRestriction, Site
 
 from pages.models import FlexPage, GeneralPage, RootPage
+from pages.page_moves import MoveError, move_keeping_addresses
 
 
 class GroupHomePagesTests(TestCase):
@@ -71,6 +72,25 @@ class GroupHomePagesTests(TestCase):
         self.assertEqual(self.client.get(f'/apps/cms/api/v2/pages/{folder.pk}/').status_code, 404)
         self.assertEqual(self.client.get(f'/apps/cms/api/v2/pages/{self.portal.pk}/').status_code, 200)
 
+    def test_crawlers_get_the_same_pages_before_and_after(self):
+        crawler = {'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'}
+        paths = ['/crosby-isd-portal/', '/openstax-assignable-instructor-lms-guides/', '/one-summit/']
+        before = [self.client.get(path, headers=crawler) for path in paths]
+        self.run_command('--commit')
+        for path, old in zip(paths, before):
+            new = self.client.get(path, headers=crawler)
+            self.assertEqual((old.status_code, new.status_code), (200, 200), path)
+            self.assertEqual(new.content, old.content, path)
+        for path in ('/elgin-schools-portal/', '/district-portals/'):
+            self.assertEqual(self.client.get(path, headers=crawler).status_code, 404, path)
+
+    def test_crawlers_cannot_read_a_private_page_in_a_folder(self):
+        self.run_command('--commit')
+        PageViewRestriction.objects.create(
+            page=Page.objects.get(pk=self.portal.pk), restriction_type=PageViewRestriction.LOGIN)
+        response = self.client.get('/crosby-isd-portal/', headers={'user-agent': 'Googlebot/2.1'})
+        self.assertEqual(response.status_code, 404)
+
     def test_can_run_again_and_reuses_folders(self):
         self.run_command('--commit')
         self.assertIn('Moved 0', self.run_command('--commit'))
@@ -100,3 +120,12 @@ class GroupHomePagesTests(TestCase):
                 self.run_command('--commit')
         self.assertEqual(self.slugs_under('k12'), [])
         self.assertFalse(Page.objects.filter(slug='older-pages').exists())
+
+    def test_a_move_to_another_site_counts_as_an_address_change(self):
+        root = Page.objects.get(title='Root')
+        other_home = self.add(root, RootPage, 'other-home')
+        Site.objects.create(hostname='other.example.com', root_page=other_home)
+        Site.clear_site_root_paths_cache()
+        with self.assertRaisesMessage(MoveError, 'would change the address'):
+            move_keeping_addresses(self.about, other_home)
+        self.assertEqual(Page.objects.get(pk=self.about.pk).get_parent().pk, self.home.pk)
