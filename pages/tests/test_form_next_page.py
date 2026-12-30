@@ -4,7 +4,11 @@ from django.test import TestCase
 from wagtail.blocks.struct_block import StructBlockValidationError
 from wagtail.models import Page, PageViewRestriction, Site
 
-from pages.models import FlexPage, FormHeadings, GeneralPage, RootPage
+from books.models import Book, BookIndex
+from news.models import NewsArticle, NewsIndex
+from openstax.frontend_routes import NEXT_PAGE_TYPES
+from pages.models import FlexPage, FormHeadings, GeneralPage, PartnersPage, RootPage
+from pages.models.support import public_path
 from pages.shared_blocks import ACCOUNT_AUDIENCE_CHOICES
 
 NOTHING = {'default': None, 'rules': []}
@@ -26,7 +30,7 @@ class FormNextPageTests(TestCase):
         cls.nested = cls.thanks.add_child(instance=FlexPage(title='Instructors', slug='instructors'))
         cls.plain = cls.home.add_child(instance=Page(title='Plain', slug='plain'))
         cls.plain_child = cls.plain.add_child(instance=Page(title='Child', slug='child'))
-        cls.general = cls.plain.add_child(instance=GeneralPage(title='General', slug='general', body=[]))
+        cls.general = cls.plain.add_child(instance=GeneralPage(title='Kinetic', slug='kinetic', body=[]))
 
     def rule(self, page, *audience, level='', assignable_book=False):
         return {'type': 'rule', 'value': {
@@ -102,26 +106,82 @@ class FormNextPageTests(TestCase):
             {'conditions': ['role:anonymous'], 'url': '/thanks'},
         ]})
 
-    def test_non_flex_pages_keep_their_own_address(self):
-        self.save(default=self.plain_child, rules=[
-            self.rule(self.general, 'role:student'),
-            self.rule(self.home, 'role:admin'),
-        ])
-        self.assertEqual(self.api()['default'], '/plain/child/')
-        self.assertEqual([rule['url'] for rule in self.api()['rules']], ['/general', '/'])
+    def add_partners(self, parent=None, slug='partners'):
+        return (parent or self.home).add_child(instance=PartnersPage(
+            title='Partners', slug=slug, heading='h', description='<p>d</p>'))
 
-    def test_path_stays_relative_with_a_second_site(self):
-        Site.objects.create(hostname='other.example.com', root_page=self.thanks)
-        self.save(default=self.nested)
-        self.assertEqual(self.api()['default'], '/instructors')
+    def test_every_allowed_type_publishes_a_path_osweb_opens(self):
+        books = self.home.add_child(instance=BookIndex(
+            title='Books', slug='books-index', page_description='d',
+            dev_standard_1_description='d', dev_standard_2_description='d',
+            dev_standard_3_description='d', dev_standard_4_description='d'))
+        book = books.add_child(instance=Book(
+            title='Physics', slug='physics', description='d', publish_date='2026-01-01', locale=books.locale))
+        news = self.home.add_child(instance=NewsIndex(title='Blog', slug='openstax-news'))
+        article = news.add_child(instance=NewsArticle(
+            title='Hello', slug='hello', date='2026-01-01', heading='h', subheading='s', author='a', body=[]))
+        k12 = self.thanks.add_child(instance=FlexPage(title='Math', slug='k12-math'))
+        press = self.home.add_child(instance=FlexPage(title='Press', slug='news'))
+        expected = {
+            self.home: '/', self.nested: '/instructors', self.general: '/kinetic', k12: '/k12/math',
+            self.add_partners(): '/partners', book: '/details/books/physics', article: '/blog/hello',
+            press: '/press',
+        }
+        for page, path in expected.items():
+            with self.subTest(page=page.slug):
+                self.assertEqual(public_path(page), path)
+
+    def test_pages_osweb_cannot_open_are_left_out(self):
+        unsupported = [
+            self.plain, self.plain_child, self.headings,
+            # names osweb routes itself
+            self.home.add_child(instance=FlexPage(title='Adoption', slug='adoption')),
+            self.home.add_child(instance=GeneralPage(title='Press', slug='press', body=[])),
+            self.add_partners(slug='other-partners'),
+            self.home.add_child(instance=GeneralPage(title='General', slug='general', body=[])),
+        ]
+        for page in unsupported:
+            with self.subTest(page=page.slug):
+                self.save(default=page, rules=[self.rule(page, 'role:student')])
+                self.assertEqual(self.api(), NOTHING)
+
+    def test_nested_tree_address_is_left_out(self):
+        section = self.home.add_child(instance=FlexPage(title='Section', slug='section'))
+        partners = self.add_partners()
+        partners.move(section, pos='last-child')
+        self.assertIsNone(public_path(Page.objects.get(pk=partners.pk)))
+
+    def test_page_on_another_site_is_left_out(self):
+        other = Page.objects.get(title='Root').add_child(instance=RootPage(title='Other', slug='other'))
+        elsewhere = other.add_child(instance=FlexPage(title='Elsewhere', slug='elsewhere'))
+        Site.objects.create(hostname='other.example.com', root_page=other)
+        self.save(default=elsewhere, rules=[self.rule(elsewhere, 'role:student')])
+        self.assertEqual(self.api(), NOTHING)
+
+    def test_overlapping_site_roots_use_the_requested_site(self):
+        partners = self.add_partners()
+        Site.objects.create(hostname='partners.example.com', root_page=partners)
+        self.save(default=partners)
+        self.assertEqual(self.api()['default'], '/partners')
+
+    def test_without_a_request(self):
+        self.assertEqual(public_path(self.nested), '/instructors')
+
+    def test_choosers_offer_only_the_allowed_types(self):
+        rule = FormHeadings._meta.get_field('adoption_next_page_rules').stream_block.child_blocks['rule']
+        self.assertEqual([model._meta.label for model in rule.child_blocks['page'].target_models], NEXT_PAGE_TYPES)
+        panels = FormHeadings.get_edit_handler().get_form_class()
+        for name in ('adoption_next_page', 'interest_next_page'):
+            offered = panels.base_fields[name].widget.target_models
+            self.assertEqual([model._meta.label for model in offered], NEXT_PAGE_TYPES)
 
     def assert_left_out(self):
         self.save(default=self.nested, rules=[
             self.rule(self.nested, 'role:student'),
-            self.rule(self.plain, 'role:admin'),
+            self.rule(self.general, 'role:admin'),
         ])
         self.assertEqual(self.api(), {
-            'default': None, 'rules': [{'conditions': ['role:admin'], 'url': '/plain/'}]})
+            'default': None, 'rules': [{'conditions': ['role:admin'], 'url': '/kinetic'}]})
 
     def test_unpublished_page_is_left_out(self):
         self.nested.unpublish()

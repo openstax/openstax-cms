@@ -15,6 +15,7 @@
     turned up the /edtech-partner-program entry below, which was 200 in a
     browser and 404 to crawlers.
 """
+import re
 
 # Top-level osweb URLs whose content lives on a CMS page under a different
 # slug. The first three are osweb's ``mismatch`` map verbatim.
@@ -65,6 +66,42 @@ PAGE_ROUTES_BY_SLUG = {
     'news': 'press',
     'institutional-partnership': 'institutional-partnership-application',
 }
+
+# Page types editors can send people to after a form: the ones osweb renders
+# from the page's own content.
+NEXT_PAGE_TYPES = [
+    'pages.RootPage',
+    'pages.FlexPage',
+    'pages.GeneralPage',
+    'pages.K12Subject',
+    'pages.PartnersPage',
+    'books.Book',
+    'news.NewsArticle',
+]
+
+# First path segments osweb answers itself instead of loading the CMS page of
+# that name (page-routes.tsx: its own routes, NO_DATA_PAGES and FOOTER_PAGES).
+RESERVED_SEGMENTS = {
+    'accessibility-statement', 'adopters', 'adoption', 'blog', 'books', 'campaign',
+    'careers', 'confirmation', 'details', 'errata', 'general', 'home',
+    'institutional-partnership-application', 'interest', 'license', 'privacy',
+    'privacy-policy', 'renewal-form', 'separatemap', 'textbooks', 'tos',
+}
+
+
+def slug_osweb_loads(path):
+    """ The slug of the CMS page osweb shows at `path`, or None if it shows
+        something else there.
+    """
+    nested = re.fullmatch(r'/(details/books|blog|k12)/([\w-]+)', path, re.ASCII)
+    if nested:
+        prefix, slug = nested.groups()
+        return 'k12-' + slug if prefix == 'k12' else slug
+    single = re.fullmatch(r'/([\w-]+)', path, re.ASCII)
+    if single is None or single[1] in RESERVED_SEGMENTS:
+        return None
+    return SLUG_MISMATCHES.get(single[1], single[1])
+
 
 # Routes whose copy lives on the single FormHeadings record instead of on a page
 # of their own, in fields named ``<route>_intro_heading`` and

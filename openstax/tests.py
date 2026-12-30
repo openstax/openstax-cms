@@ -501,7 +501,10 @@ class TestOpenGraphMiddleware(TestCase):
             search_description='For {{school|your school}}',
             body=json.dumps([{'type': 'section', 'value': {'content': [
                 {'type': 'text', 'value': '<p>Thanks, {{first_name|there}} {{last_name}}! {{books}}</p>'},
-                {'type': 'html', 'value': '<div>{{school|your school}}</div>'},
+                {'type': 'html', 'value': '<div data-school="{{school|your school}}">{{school}}</div>'},
+                {'type': 'cta_block', 'value': {'actions': [
+                    {'text': 'Books for {{school|you}}',
+                     'target': [{'type': 'anchor', 'value': '{{school}}-books'}]}], 'config': []}},
             ], 'config': []}}]),
         )
         self.homepage.add_child(instance=page)
@@ -509,10 +512,11 @@ class TestOpenGraphMiddleware(TestCase):
 
     def _assert_fallbacks(self, response):
         self.assertContains(response, 'Thanks, there !')
-        self.assertContains(response, '<div>your school</div>')
+        self.assertContains(response, '<div data-school="{{school|your school}}">{{school}}</div>')
         self.assertContains(response, '<title>Hi friend</title>')
         self.assertContains(response, 'content="For your school"')
-        self.assertNotContains(response, '{{')
+        self.assertContains(response, 'Books for you')
+        self.assertContains(response, '{{school}}-books')
 
     def test_flex_page_snapshot_shows_merge_tag_fallbacks(self):
         self._tagged_flex_page('thank-you')
@@ -523,6 +527,37 @@ class TestOpenGraphMiddleware(TestCase):
     def test_middleware_served_flex_page_shows_merge_tag_fallbacks(self):
         self._tagged_flex_page('k12-thank-you')
         self._assert_fallbacks(self.client.get('/k12/thank-you'))
+
+    def test_snapshot_leaves_link_targets_alone(self):
+        self._form_headings(adoption_intro_description=(
+            '<p><a href="/interest?name={{first_name}}">Hi {{first_name|there}}</a></p>'))
+        response = self.client.get('/adoption')
+        self.assertContains(response, '<a href="/interest?name={{first_name}}">Hi there</a>')
+
+    def test_flex_page_snapshot_hides_blocks_a_crawler_would_not_see(self):
+        def section(words, condition, inner=()):
+            config = [{'type': 'rendering_condition', 'value': condition}] if condition else []
+            return {'type': 'section', 'value': {'content': [
+                {'type': 'text', 'value': '<p>{}</p>'.format(words)}, *inner], 'config': config}}
+
+        def buttons(words, condition):
+            return {'type': 'cta_block', 'value': {
+                'actions': [{'text': words, 'target': [{'type': 'anchor', 'value': 'top'}]}],
+                'config': [{'type': 'rendering_condition', 'value': condition}]}}
+
+        page = FlexPage(title='Gated', slug='k12-gated', body=json.dumps([
+            section('Everyone', None, inner=[buttons('Nested K12 button', ['level:k12'])]),
+            section('Signed out too', ['level:k12', 'role:anonymous']),
+            section('Legacy signed out', 'role:student,role:anonymous'),
+            section('K12 only', ['level:k12']),
+            section('Legacy instructors', 'role:instructor'),
+        ]))
+        self.homepage.add_child(instance=page)
+        response = self.client.get('/k12/gated')
+        for shown in ('Everyone', 'Signed out too', 'Legacy signed out'):
+            self.assertContains(response, shown)
+        for hidden in ('Nested K12 button', 'K12 only', 'Legacy instructors', 'level:k12', 'role:anonymous'):
+            self.assertNotContains(response, hidden)
 
     def test_meta_only_snapshot_shows_merge_tag_fallbacks(self):
         self.homepage.seo_title = 'Hello {{first_name|there}}'

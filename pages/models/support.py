@@ -1,14 +1,16 @@
 from django.db import models
 from django.forms.utils import ErrorList
 from wagtail import blocks
-from wagtail.admin.panels import FieldPanel, MultiFieldPanel, TitleFieldPanel
+from wagtail.admin.panels import FieldPanel, MultiFieldPanel, PageChooserPanel, TitleFieldPanel
 from wagtail.admin.widgets.slug import SlugInput
 from wagtail.fields import RichTextField, StreamField
-from wagtail.models import Page
+from wagtail.models import Page, Site
+from rest_framework import serializers
 from wagtail.api import APIField
 from wagtail.blocks.struct_block import StructBlockValidationError
 
 from openstax.api_fields import ExpandedRichTextField
+from openstax.frontend_routes import NEXT_PAGE_TYPES, slug_osweb_loads
 from openstax.preview import FrontendPreviewMixin
 
 
@@ -253,7 +255,7 @@ class NextPageRuleBlock(blocks.StructBlock):
     assignable_book = blocks.BooleanBlock(
         required=False,
         label='Only if they picked at least one book available in Assignable')
-    page = blocks.PageChooserBlock(required=True)
+    page = blocks.PageChooserBlock(page_type=NEXT_PAGE_TYPES, required=True)
 
     def clean(self, value):
         value = super().clean(value)
@@ -282,25 +284,52 @@ def next_page_rules_field():
     ], blank=True, use_json_field=True, default=[], help_text=NEXT_PAGE_RULES_HELP)
 
 
-def public_path(page):
-    """Site-relative address of a page anyone can visit, otherwise None."""
+def public_path(page, request=None):
+    """Path where osweb shows this page to anyone on the request's site, otherwise None."""
     if page is None or not page.live or page.get_view_restrictions().exists():
         return None
-    url_parts = page.specific.get_url_parts()
+    page = page.specific
+    if page._meta.label not in NEXT_PAGE_TYPES:
+        return None
+    # Wagtail only picks the request's site when given Django's request, not DRF's
+    request = getattr(request, '_request', request)
+    url_parts = page.get_url_parts(request)
     if url_parts is None or url_parts[2] is None:
         return None
-    # RootPage reports its address as ''
-    return url_parts[2] or '/'
+    if request and url_parts[0] != getattr(Site.find_for_request(request), 'pk', None):
+        return None
+    # RootPage reports its address as '', and tree paths end in a slash
+    path = url_parts[2].rstrip('/') or '/'
+    if path == '/':
+        return path if page._meta.label == 'pages.RootPage' else None
+    # osweb's partners component is found by the route's name
+    if page._meta.label == 'pages.PartnersPage' and page.slug != 'partners':
+        return None
+    return path if slug_osweb_loads(path) == page.slug else None
 
 
-def next_page_config(default_page, rules):
-    config = {'default': public_path(default_page), 'rules': []}
+def next_page_config(default_page, rules, request=None):
+    config = {'default': public_path(default_page, request), 'rules': []}
     for rule in rules:
         conditions = rule_conditions(rule.value)
-        url = public_path(rule.value['page'])
+        url = public_path(rule.value['page'], request)
         if conditions and url:
             config['rules'].append({'conditions': conditions, 'url': url})
     return config
+
+
+class NextPageField(serializers.Field):
+    """Reads <field name>_page and <field name>_page_rules, resolved for the request."""
+
+    def __init__(self):
+        super().__init__(source='*', read_only=True)
+
+    def to_representation(self, headings):
+        return next_page_config(
+            getattr(headings, '{}_page'.format(self.field_name)),
+            getattr(headings, '{}_page_rules'.format(self.field_name)),
+            self.context.get('request'),
+        )
 
 
 class FormHeadings(FrontendPreviewMixin, Page):
@@ -331,17 +360,9 @@ class FormHeadings(FrontendPreviewMixin, Page):
         related_name='+'
     )
 
-    @property
-    def adoption_next(self):
-        return next_page_config(self.adoption_next_page, self.adoption_next_page_rules)
-
-    @property
-    def interest_next(self):
-        return next_page_config(self.interest_next_page, self.interest_next_page_rules)
-
     api_fields = [
-        APIField('adoption_next'),
-        APIField('interest_next'),
+        APIField('adoption_next', serializer=NextPageField()),
+        APIField('interest_next', serializer=NextPageField()),
         APIField('adoption_intro_heading'),
         APIField('adoption_intro_description', serializer=ExpandedRichTextField()),
         APIField('adoption_logged_in_intro_heading'),
@@ -360,13 +381,13 @@ class FormHeadings(FrontendPreviewMixin, Page):
         FieldPanel('adoption_logged_in_intro_heading'),
         FieldPanel('adoption_logged_in_intro_description'),
         MultiFieldPanel([
-            FieldPanel('adoption_next_page'),
+            PageChooserPanel('adoption_next_page', page_type=NEXT_PAGE_TYPES),
             FieldPanel('adoption_next_page_rules'),
         ], heading='After the adoption form'),
         FieldPanel('interest_intro_heading'),
         FieldPanel('interest_intro_description'),
         MultiFieldPanel([
-            FieldPanel('interest_next_page'),
+            PageChooserPanel('interest_next_page', page_type=NEXT_PAGE_TYPES),
             FieldPanel('interest_next_page_rules'),
         ], heading='After the interest form',
             help_text='The K12 pages embed the interest form, so these settings apply there too.'),
