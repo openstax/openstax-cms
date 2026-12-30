@@ -1,0 +1,102 @@
+from io import StringIO
+from unittest import mock
+
+from django.core.management import CommandError, call_command
+from django.test import TestCase
+from wagtail.contrib.redirects.models import Redirect
+from wagtail.models import Page, Site
+
+from pages.models import FlexPage, GeneralPage, RootPage
+
+
+class GroupHomePagesTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        root = Page.objects.get(title='Root')
+        cls.home = root.add_child(instance=RootPage(title='Home', slug='group-test-home'))
+        Site.objects.filter(is_default_site=True).update(root_page=cls.home)
+        Site.clear_site_root_paths_cache()
+        cls.k12 = cls.add(cls.home, FlexPage, 'k12')
+        cls.assignable = cls.add(cls.home, FlexPage, 'assignable')
+        cls.portal = cls.add(cls.home, FlexPage, 'crosby-isd-portal')
+        cls.draft_portal = cls.add(cls.home, FlexPage, 'elgin-schools-portal', live=False)
+        cls.guide = cls.add(cls.home, FlexPage, 'openstax-assignable-instructor-lms-guides')
+        cls.summit = cls.add(cls.home, GeneralPage, 'one-summit')
+        cls.summit_faqs = cls.add(cls.summit, GeneralPage, 'one-summit-faqs')
+        cls.about = cls.add(cls.home, FlexPage, 'about')
+
+    @staticmethod
+    def add(parent, model, slug, **kwargs):
+        return parent.add_child(instance=model(title=slug, slug=slug, body=[], **kwargs))
+
+    def run_command(self, *args):
+        out = StringIO()
+        with self.captureOnCommitCallbacks(execute=True):
+            call_command('group_home_pages', *args, stdout=out, skip_checks=False)
+        return out.getvalue()
+
+    def slugs_under(self, slug):
+        return list(Page.objects.get(slug=slug).get_children().values_list('slug', flat=True))
+
+    def test_only_lists_the_moves_without_commit(self):
+        self.add(self.home, FlexPage, 'spare-draft', live=False)
+        output = self.run_command()
+        self.assertIn('4 to move', output)
+        self.assertIn('District portals (new folder)', output)
+        self.assertIn('elgin-schools-portal (not live)', output)
+        self.assertIn('left under Home:\n  /spare-draft', output)
+        self.assertEqual(self.slugs_under('k12'), [])
+        self.assertFalse(Page.objects.filter(slug='older-pages').exists())
+
+    def test_moves_pages_and_keeps_addresses(self):
+        pages = [self.portal, self.guide, self.summit, self.summit_faqs]
+        before = [page.get_url_parts()[2] for page in pages]
+
+        self.assertIn('Moved 4', self.run_command('--commit'))
+
+        self.assertEqual(self.slugs_under('k12'), ['district-portals'])
+        self.assertEqual(self.slugs_under('district-portals'), ['crosby-isd-portal', 'elgin-schools-portal'])
+        self.assertEqual(self.slugs_under('assignable'), [self.guide.slug])
+        self.assertEqual(self.slugs_under('older-pages'), ['one-summit'])
+        self.assertEqual(self.slugs_under('one-summit'), ['one-summit-faqs'])
+        self.assertEqual(self.slugs_under(self.home.slug), ['k12', 'assignable', 'about', 'older-pages'])
+        self.assertEqual([type(p).objects.get(pk=p.pk).get_url_parts()[2] for p in pages], before)
+        self.assertFalse(Redirect.objects.exists())
+
+    def test_live_pages_stay_public_inside_an_unpublished_folder(self):
+        self.run_command('--commit')
+        folder = Page.objects.get(slug='district-portals')
+        self.assertFalse(folder.live)
+        self.assertIsNotNone(folder.latest_revision)
+        self.assertEqual(self.client.get(f'/apps/cms/api/v2/pages/{folder.pk}/').status_code, 404)
+        self.assertEqual(self.client.get(f'/apps/cms/api/v2/pages/{self.portal.pk}/').status_code, 200)
+
+    def test_can_run_again_and_reuses_folders(self):
+        self.run_command('--commit')
+        self.assertIn('Moved 0', self.run_command('--commit'))
+        self.add(Page.objects.get(pk=self.home.pk), FlexPage, 'pasadena-isd-portal')
+        self.assertIn('Moved 1', self.run_command('--commit'))
+        self.assertEqual(len(self.slugs_under('district-portals')), 3)
+
+    def test_moves_nothing_when_a_parent_is_missing(self):
+        self.assignable.delete()
+        with self.assertRaisesMessage(CommandError, 'no page with the slug assignable'):
+            self.run_command('--commit')
+        self.assertEqual(self.slugs_under('k12'), [])
+
+    def test_moves_nothing_when_a_page_is_the_wrong_type(self):
+        self.add(self.home, GeneralPage, 'student-ai')
+        self.add(self.home, FlexPage, 'student-hub')
+        with self.assertRaisesMessage(CommandError, 'student-ai is a'):
+            self.run_command('--commit')
+        self.assertEqual(self.slugs_under('k12'), [])
+
+    def test_moves_nothing_when_an_address_would_change(self):
+        def tree_address(page, *args, **kwargs):
+            return Page.get_url_parts(page, *args, **kwargs)
+
+        with mock.patch.object(GeneralPage, 'get_url_parts', tree_address):
+            with self.assertRaisesMessage(CommandError, 'would change the address'):
+                self.run_command('--commit')
+        self.assertEqual(self.slugs_under('k12'), [])
+        self.assertFalse(Page.objects.filter(slug='older-pages').exists())

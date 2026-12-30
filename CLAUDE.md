@@ -262,6 +262,11 @@ admin page list shows each address under the title: `_page_title_cell.html` in
 `pages/templates/wagtailadmin/pages/listing/` replaces Wagtail's template, so compare
 the two when upgrading Wagtail.
 
+`manage.py group_home_pages` moves pages directly under Home into the groups listed in the
+command (`--commit` to write). District portals, Texas, Campaign pages and Older pages are
+folders: unpublished pages that only hold others. Deleting one deletes the pages inside it.
+Both move commands use `pages/page_moves.py`, which stops if an address would change.
+
 Don't rename the slugs `new-subjects`, `openstax-news`, or ones starting with `k12-` or
 ending in `-books` in the admin. The crawler middleware and os-webview look pages up by them.
 
