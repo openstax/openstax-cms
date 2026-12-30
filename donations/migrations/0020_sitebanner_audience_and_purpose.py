@@ -35,7 +35,7 @@ class Migration(migrations.Migration):
                     ("level:k12", "Level — K12"),
                 ],
                 default="",
-                help_text="Leave empty to show everyone. On a page where a banner for the visitor's audience and a banner for everyone both apply, the audience one is shown. Once they close it, they see the one for everyone from the next page load.",
+                help_text="Leave empty to show everyone. On a page where a banner for the visitor's audience and a banner for everyone both apply, the audience one is shown.",
                 max_length=50,
             ),
         ),

@@ -277,8 +277,7 @@ class SiteBanner(TranslatableMixin, models.Model):
         default='',
         choices=ACCOUNT_AUDIENCE_CHOICES + LEVEL_AUDIENCE_CHOICES,
         help_text="Leave empty to show everyone. On a page where a banner for the visitor's audience "
-                  "and a banner for everyone both apply, the audience one is shown. Once they close it, "
-                  "they see the one for everyone from the next page load."
+                  "and a banner for everyone both apply, the audience one is shown."
     )
 
     def get_banner_thumbnail(self):
