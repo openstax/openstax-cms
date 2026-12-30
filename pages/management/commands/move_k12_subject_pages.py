@@ -1,13 +1,8 @@
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
-from wagtail.models import Page
 
 from pages.models import FlexPage, K12Subject
-
-
-def address(page):
-    url_parts = page.get_url_parts()
-    return url_parts and url_parts[2]
+from pages.page_moves import MoveError, address, move_keeping_addresses
 
 
 class Command(BaseCommand):
@@ -36,15 +31,12 @@ class Command(BaseCommand):
             self.stdout.write(f'{len(pages)} to move under "{k12.title}". Pass --commit to move them.')
             return
 
-        with transaction.atomic():
-            for page in pages:
-                # Each move changes tree paths, so start from fresh copies
-                Page.objects.get(pk=page.pk).move(Page.objects.get(pk=k12.pk), pos='last-child')
-                moved = K12Subject.objects.get(pk=page.pk)
-                if address(moved) != address(page):
-                    raise CommandError(
-                        f'"{page.title}" would go from {address(page)} to {address(moved)}. Nothing was moved.'
-                    )
+        try:
+            with transaction.atomic():
+                for page in pages:
+                    move_keeping_addresses(page, k12)
+        except MoveError as error:
+            raise CommandError(f'Nothing was moved: {error}')
         self.stdout.write(self.style.SUCCESS(f'Moved {len(pages)} under "{k12.title}".'))
 
     def check_moves(self, pages, k12):
