@@ -250,6 +250,19 @@ the page lists. Titles and names can change without breaking the link.
   `snippets/wagtail_hooks.py` blocks deleting a subject that a page or its
   latest draft uses.
 - It can't be called `subject`: `pages.Subject` already puts that name on `Page`.
+- The page can sit under a `K12MainPage` or the flex page with the slug `k12`
+  (`can_exist_under`). Its address is `/k12/<subject>` under either one.
+
+## Page Tree and Addresses
+
+Most page types build their address in `get_url_parts` and ignore their place in the
+tree, so moving a page usually leaves its address alone and creates no redirect. The
+admin page list shows each address under the title: `_page_title_cell.html` in
+`pages/templates/wagtailadmin/pages/listing/` replaces Wagtail's template, so compare
+the two when upgrading Wagtail.
+
+Don't rename the slugs `new-subjects`, `openstax-news`, or ones starting with `k12-` or
+ending in `-books` in the admin. The crawler middleware and os-webview look pages up by them.
 
 ## Home Page Workflow (Promote to Home)
 

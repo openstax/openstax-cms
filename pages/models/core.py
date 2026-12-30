@@ -148,7 +148,7 @@ class FlexPageRelatedPage(Orderable):
 
 class FlexPage(RootPage):
     parent_page_types = ['pages.RootPage', 'pages.FlexPage']
-    subpage_types = ['pages.FlexPage']
+    subpage_types = ['pages.FlexPage', 'pages.K12Subject']
     template = 'page.html'
     max_count = None
 

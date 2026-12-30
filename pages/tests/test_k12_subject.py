@@ -6,6 +6,7 @@ from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
+from wagtail.contrib.redirects.models import Redirect
 from wagtail.models import Page, Site
 from wagtail.test.utils import WagtailTestUtils
 from wagtail.test.utils.form_data import nested_form_data
@@ -13,7 +14,7 @@ from wagtail_transfer.operations import ImportPlanner
 from wagtail_transfer.serializers import PageSerializer
 
 from books.models import Book, BookIndex, K12BookSubjects
-from pages.models import K12MainPage, K12Subject as K12SubjectPage, RootPage
+from pages.models import FlexPage, K12MainPage, K12Subject as K12SubjectPage, RootPage
 from snippets.models import K12Subject
 
 
@@ -118,6 +119,22 @@ class K12SubjectAdminTests(K12SubjectTestCase):
     def test_page_editor_warns_when_no_subject_is_saved(self):
         K12SubjectPage.objects.filter(pk=self.page.pk).update(k12_subject=None)
         self.assertContains(self.client.get(self.page_edit_url), 'No K12 subject is saved on this page')
+
+    def test_page_moves_only_under_the_k12_flex_page_and_keeps_its_address(self):
+        self.k12.slug = 'k12-old'
+        self.k12.save()
+        new_k12 = self.home.add_child(instance=FlexPage(title='K12', slug='k12', layout=[], body=[]))
+        other = self.home.add_child(instance=FlexPage(title='About', slug='about', layout=[], body=[]))
+        self.assertTrue(K12SubjectPage.can_create_at(new_k12))
+        self.assertFalse(K12SubjectPage.can_create_at(other))
+        self.assertFalse(self.page.can_move_to(other))
+
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(reverse('wagtailadmin_pages:move_confirm', args=[self.page.pk, new_k12.pk]))
+        page = K12SubjectPage.objects.get(pk=self.page.pk)
+        self.assertEqual(page.get_parent().pk, new_k12.pk)
+        self.assertEqual(page.get_url_parts()[2], '/k12/psychology')
+        self.assertFalse(Redirect.objects.filter(redirect_page=page).exists())
 
     def test_new_page_form_renders(self):
         url = reverse('wagtailadmin_pages:add', args=['pages', 'k12subject', self.k12.pk])
