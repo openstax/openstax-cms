@@ -12,6 +12,12 @@ class UnusableTagsTests(SimpleTestCase):
         text = '<p>{{first_name}} {{ last_name }} {{school|your school}} {{books|Texas A&amp;M}} { x }</p>'
         self.assertEqual(unusable_tags(text, FLEX_PAGE_TAGS), [])
 
+    def test_angle_brackets_in_a_fallback_are_only_text(self):
+        self.assertEqual(unusable_tags('<p>{{school|Grades &lt; 12}}</p>', FLEX_PAGE_TAGS), [])
+        self.assertEqual(unusable_tags('{{school|Grades < 12 > 6}}', FLEX_PAGE_TAGS), [])
+        self.assertEqual(unusable_tags('<p>{{school|a <b>big</b> school}}</p>', FLEX_PAGE_TAGS),
+                         ['{{school|a big school}}'])
+
     def test_reports_typos_split_tags_and_tags_not_offered_here(self):
         text = '{{firstname|there}} {{first<b>_name</b>}} {{books}} {{firstname|there}} {{}}'
         self.assertEqual(

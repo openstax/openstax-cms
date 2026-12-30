@@ -12,8 +12,9 @@ FORM_HEADING_TAGS = [FIRST_NAME, LAST_NAME, SCHOOL]
 FLEX_PAGE_TAGS = FORM_HEADING_TAGS + [BOOKS]
 
 ANY_TAG = re.compile(r'\{\{.*?\}\}', re.DOTALL)
-# Markup inside a tag splits it, and the site then shows it as typed
-WELL_FORMED = re.compile(r'\{\{\s*(\w+)\s*(?:\|[^{}<>]*)?\}\}')
+WELL_FORMED = re.compile(r'\{\{\s*(\w+)\s*(?:\|[^{}]*)?\}\}')
+# Markup inside a tag splits it, and the site then shows it as typed. A bare or escaped < is only text.
+MARKUP = re.compile(r'</?[a-zA-Z][^>]*>')
 
 
 def panel_attrs(tags):
@@ -41,6 +42,6 @@ def unusable_tags(value, tags):
     for text in _strings(value):
         for match in ANY_TAG.findall(text):
             tag = WELL_FORMED.fullmatch(unescape(match))
-            if tag is None or tag[1] not in names:
-                found[unescape(re.sub(r'<[^>]*>', '', match))] = True
+            if tag is None or tag[1] not in names or MARKUP.search(match):
+                found[unescape(MARKUP.sub('', match))] = True
     return list(found)

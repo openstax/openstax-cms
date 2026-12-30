@@ -11,7 +11,7 @@
     const selection = editorState.getSelection();
     const start = selection.getStartOffset();
     const oneBlock = selection.getStartKey() === selection.getEndKey();
-    // Selected text becomes the fallback. A tag can't hold braces, or cross blocks.
+    // Selected text becomes the fallback. A tag can't hold braces or cross blocks.
     const selected = oneBlock
       ? content
           .getBlockForKey(selection.getStartKey())
@@ -19,7 +19,7 @@
           .slice(start, selection.getEndOffset())
           .trim()
       : '';
-    const usable = selected && !/[{}<>]/.test(selected);
+    const usable = selected && !/[{}]/.test(selected);
     const target = usable
       ? selection
       : selection.merge({
