@@ -392,7 +392,7 @@ else:
 WAGTAILTRANSFER_LOOKUP_FIELDS = {
     'snippets.subject':            ['name', 'locale__language_code'],
     'snippets.k12subject':         ['name', 'locale__language_code'],
-    'snippets.role':               ['salesforce_name', 'locale__language_code'],
+    'snippets.role':               ['display_name', 'locale__language_code'],
     'snippets.facultyresource':    ['heading', 'locale__language_code'],
     'snippets.studentresource':    ['heading', 'locale__language_code'],
     'snippets.newssource':         ['name', 'locale__language_code'],

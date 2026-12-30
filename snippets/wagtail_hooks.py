@@ -212,7 +212,7 @@ class RoleViewSet(SnippetViewSet):
     model = Role
     icon = "user"
     menu_label = "Roles"
-    list_display = ("display_name", "salesforce_name")
+    list_display = ("display_name", "salesforce_name", "level")
 
 
 class ErrataContentViewSet(SnippetViewSet):

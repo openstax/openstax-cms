@@ -12,7 +12,8 @@ class RoleSerializer(serializers.ModelSerializer):
         model = Role
         fields = ('id',
                   'display_name',
-                  'salesforce_name')
+                  'salesforce_name',
+                  'level')
 
 
 class SubjectSerializer(serializers.ModelSerializer):

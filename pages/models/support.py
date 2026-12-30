@@ -1,7 +1,7 @@
 from django.db import models
 from django.forms.utils import ErrorList
 from wagtail import blocks
-from wagtail.admin.panels import FieldPanel, MultiFieldPanel, PageChooserPanel, TitleFieldPanel
+from wagtail.admin.panels import FieldPanel, HelpPanel, MultiFieldPanel, PageChooserPanel, TitleFieldPanel
 from wagtail.admin.widgets.slug import SlugInput
 from wagtail.fields import RichTextField, StreamField
 from wagtail.models import Page, Site
@@ -226,6 +226,12 @@ class PrintOrder(FrontendPreviewMixin, Page):
 
 NEXT_PAGE_HELP = 'Where people go after they submit this form. Leave blank to send them to the partners page.'
 
+AUDIENCE_SIZES_HELP = (
+    '<p>Before you build a page or a rule for one group, check how many people are in it: '
+    '<a href="https://us.posthog.com/project/105101/dashboard/2579524" target="_blank" rel="noopener">'
+    'Form audience sizes in PostHog</a> (needs a PostHog login).</p>'
+)
+
 NEXT_PAGE_RULES_HELP = (
     'Send some people somewhere else. A rule matches when everything you fill in matches. '
     'Rules are checked from top to bottom and the first match wins. Signed-out visitors can match '
@@ -381,12 +387,14 @@ class FormHeadings(FrontendPreviewMixin, Page):
         FieldPanel('adoption_logged_in_intro_heading'),
         FieldPanel('adoption_logged_in_intro_description'),
         MultiFieldPanel([
+            HelpPanel(AUDIENCE_SIZES_HELP),
             PageChooserPanel('adoption_next_page', page_type=NEXT_PAGE_TYPES),
             FieldPanel('adoption_next_page_rules'),
         ], heading='After the adoption form'),
         FieldPanel('interest_intro_heading'),
         FieldPanel('interest_intro_description'),
         MultiFieldPanel([
+            HelpPanel(AUDIENCE_SIZES_HELP),
             PageChooserPanel('interest_next_page', page_type=NEXT_PAGE_TYPES),
             FieldPanel('interest_next_page_rules'),
         ], heading='After the interest form',

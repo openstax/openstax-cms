@@ -5,7 +5,7 @@ from wagtail.search import index
 from wagtail.admin.panels import FieldPanel, HelpPanel
 from wagtail.api import APIField
 from wagtail.fields import RichTextField
-from wagtail.models import TranslatableMixin
+from wagtail.models import TranslatableMixin, Locale
 from openstax.api_fields import ExpandedRichTextField
 from openstax.functions import build_image_url
 from books.constants import BOOK_STATES, COVER_COLORS, K12_CATEGORIES
@@ -195,21 +195,49 @@ class StudentResource(TranslatableMixin, index.Indexed, models.Model):
 
 
 class Role(TranslatableMixin, models.Model):
+    LEVELS = [
+        ('higher_ed', 'Higher education'),
+        ('k12', 'K12'),
+    ]
+
     display_name = models.CharField(max_length=255)
-    salesforce_name = models.CharField(max_length=255)
+    salesforce_name = models.CharField(
+        max_length=255,
+        help_text='Must exactly match an active value of Position in Salesforce, or the submission may be '
+                  'rejected. Current values for leads: Administrator, Adjunct Faculty, Instructional Designer, '
+                  'Librarian, Marketer, Department, Student, Grad Student, Home School Teacher, Instructor, '
+                  'Other, Faculty, Researcher. "Student" is special: the forms stop there.'
+    )
+    level = models.CharField(
+        max_length=20,
+        choices=LEVELS,
+        blank=True,
+        default='',
+        help_text='Used to choose the page after the adoption and interest forms. Leave blank for roles '
+                  'that can be either, and the site goes by the school type.'
+    )
 
     class Meta(TranslatableMixin.Meta):
         constraints = [
-            models.UniqueConstraint(fields=['salesforce_name', 'locale'], name='unique_role_salesforce_name_per_locale'),
+            models.UniqueConstraint(fields=['display_name', 'locale'], name='unique_role_display_name_per_locale'),
         ]
 
     api_fields = ('display_name',
-                  'salesforce_name')
+                  'salesforce_name',
+                  'level')
 
     panels = [
         FieldPanel('display_name'),
         FieldPanel('salesforce_name'),
+        FieldPanel('level'),
     ]
+
+    def clean(self):
+        super().clean()
+        # The admin form leaves out locale, so Django skips the constraint and saving would be a 500
+        locale_id = self.locale_id or Locale.get_default().pk
+        if Role.objects.filter(display_name=self.display_name, locale_id=locale_id).exclude(pk=self.pk).exists():
+            raise ValidationError({'display_name': 'Another role already has this display name.'})
 
     def __str__(self):
         return self.display_name
