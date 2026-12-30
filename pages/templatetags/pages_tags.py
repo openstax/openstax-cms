@@ -135,3 +135,11 @@ def get_page_content(context, page):
 
     return content_items
 
+
+@register.simple_tag(takes_context=True)
+def page_address(context, page):
+    """The path visitors use for this page, which often differs from its place in the tree."""
+    url_parts = page.specific_deferred.get_url_parts(context.get('request'))
+    if not url_parts or url_parts[2] is None:
+        return ''
+    return url_parts[2].rstrip('/') or '/'
