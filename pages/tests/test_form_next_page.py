@@ -219,6 +219,7 @@ class FormNextPageTests(TestCase):
         response = self.client.get(f'/admin/pages/{self.headings.pk}/edit/')
         for text in ('After the adoption form', 'After the interest form', 'K12 pages embed'):
             self.assertContains(response, text)
+        self.assertContains(response, 'Form audience sizes in PostHog', count=2)
 
     def test_flex_body_help_mentions_merge_tags(self):
         from django.contrib.auth import get_user_model
