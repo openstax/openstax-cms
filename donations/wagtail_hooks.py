@@ -40,8 +40,8 @@ class SiteBannerViewSet(ModelViewSet):
     model = SiteBanner
     icon = "doc-full-inverse"
     menu_label = "Site Banners"
-    list_display = ("name", "is_active", "start_date", "end_date", "context_filter")
-    list_filter = ("is_active", "context_filter")
+    list_display = ("name", "is_active", "start_date", "end_date", "purpose", "context_filter", "audience")
+    list_filter = ("is_active", "purpose", "context_filter", "audience")
     search_fields = ("name", "html_message")
     exclude_form_fields = []
 
