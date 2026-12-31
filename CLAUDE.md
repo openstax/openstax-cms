@@ -271,7 +271,13 @@ the two when upgrading Wagtail.
 
 `manage.py group_home_pages` moves pages directly under Home into the groups listed in the
 command (`--commit` to write). District portals, Texas, Campaign pages and Older pages are
-folders: unpublished pages that only hold others. Deleting one deletes the pages inside it.
+folders. The command also replaces draft pages that earlier stood in for folders.
+
+`pages.Folder` groups pages in the admin. It has no address, can't be published, and can't
+be deleted while it holds pages (`pages/wagtail_hooks.py`). A folder changes the tree path of
+everything inside it, so its `subpage_types` may only list page types that ignore their place
+in the tree. `_page_title_explore.html`, also a copy of Wagtail's, keeps the folder icon for
+folders; Wagtail puts it on every page that has pages inside.
 Both move commands use `pages/page_moves.py`, which stops if an address would change.
 
 Wagtail itself finds pages by tree path, and crawlers get pages from the CMS. The crawler

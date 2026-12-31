@@ -8,7 +8,7 @@ from wagtail.admin.widgets.slug import SlugInput
 from wagtail import blocks
 from wagtail_html_editor.blocks import EnhancedHTMLBlock
 from wagtail.fields import StreamField
-from wagtail.models import Orderable, Page
+from wagtail.models import Orderable, Page, PagePermissionTester
 from wagtail.api import APIField
 
 from openstax.frontend_routes import PAGE_ROUTES_BY_SLUG
@@ -148,8 +148,8 @@ class FlexPageRelatedPage(Orderable):
 
 
 class FlexPage(RootPage):
-    parent_page_types = ['pages.RootPage', 'pages.FlexPage']
-    subpage_types = ['pages.FlexPage', 'pages.K12Subject']
+    parent_page_types = ['pages.RootPage', 'pages.FlexPage', 'pages.Folder']
+    subpage_types = ['pages.FlexPage', 'pages.K12Subject', 'pages.Folder']
     template = 'page.html'
     max_count = None
 
@@ -246,3 +246,37 @@ class GeneralPage(FrontendPreviewMixin, Page):
     ]
 
 
+class FolderPermissionTester(PagePermissionTester):
+    def can_publish(self):
+        return False
+
+
+class Folder(Page):
+    """Groups pages in the admin. It has no address and is never live.
+
+    Only add page types here whose address ignores their place in the tree: a folder
+    changes the tree path of everything inside it.
+    """
+    parent_page_types = ['pages.RootPage', 'pages.FlexPage', 'pages.Folder']
+    subpage_types = ['pages.FlexPage', 'pages.GeneralPage', 'pages.Folder']
+    page_description = 'Groups pages in this list. Visitors never see it.'
+    preview_modes = []
+
+    content_panels = [
+        TitleFieldPanel('title', help_text=(
+            'Folders only group pages in the CMS. Visitors never see them, and putting a page in one '
+            'doesn\'t change the page\'s address.'
+        )),
+    ]
+    promote_panels = [FieldPanel('slug', widget=SlugInput, help_text='For CMS use only. It isn\'t an address.')]
+    settings_panels = []
+
+    @property
+    def status_string(self):
+        return 'folder'
+
+    def get_url_parts(self, *args, **kwargs):
+        return None
+
+    def permissions_for_user(self, user):
+        return FolderPermissionTester(user, self)

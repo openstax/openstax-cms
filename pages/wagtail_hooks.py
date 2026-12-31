@@ -1,16 +1,18 @@
 import os
 
 from django.contrib.staticfiles import finders
+from django.shortcuts import redirect
 from django.templatetags.static import static
 from django.urls import path, reverse
 from django.utils.html import format_html
 from wagtail import hooks
 from wagtail.admin import messages, widgets as wagtailadmin_widgets
+from wagtail.models import Page
 from wagtail.snippets.models import register_snippet
 from wagtail.snippets.views.snippets import SnippetViewSet
 
 from pages.merge_tags import FLEX_PAGE_TAGS, FORM_HEADING_TAGS, unusable_tags
-from pages.models import FlexPage, FormHeadings, PersonTag
+from pages.models import FlexPage, Folder, FormHeadings, PersonTag
 from pages.views_promote import promote_to_home_view
 
 
@@ -114,3 +116,31 @@ def promote_to_home_header_button(page, user, view_name, next_url=None):
             priority=80,
         )
 
+
+@hooks.register('construct_page_action_menu')
+def folders_cannot_be_published(menu_items, request, context):
+    if context['view'] == 'create':
+        is_folder = request.resolver_match.kwargs.get('content_type_model_name') == 'folder'
+    else:
+        is_folder = context['page'].specific_class is Folder
+    if is_folder:
+        menu_items[:] = [item for item in menu_items if item.name not in ('action-publish', 'action-submit')]
+
+
+def _refuse_to_delete_full_folders(request, pages):
+    for page in pages:
+        if page.specific_class is Folder and page.get_children().exists():
+            messages.error(request, 'The folder "{}" still has pages in it, and deleting it would delete them '
+                                    'too. Move or delete those pages first.'.format(page.title))
+            return redirect('wagtailadmin_explore', page.pk)
+
+
+@hooks.register('before_delete_page')
+def keep_folders_with_pages(request, page):
+    return _refuse_to_delete_full_folders(request, [page])
+
+
+@hooks.register('before_bulk_action')
+def keep_folders_with_pages_in_bulk(request, action_type, objects, action):
+    if action_type == 'delete' and action.model is Page:
+        return _refuse_to_delete_full_folders(request, objects)
