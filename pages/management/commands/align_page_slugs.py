@@ -7,6 +7,10 @@ from wagtail.contrib.redirects.models import Redirect
 from wagtail.models import Page, ReferenceIndex, Revision, Site
 
 from global_settings.functions import request_page_invalidation
+from pages.models import FlexPage, GeneralPage, K12Subject
+
+# Their addresses ignore the pages above them, so two in different folders can clash
+FLAT_ADDRESS_TYPES = (FlexPage, GeneralPage, K12Subject)
 
 # Rebuilt pages, which take over the address of the page they replaced
 REBUILT = {
@@ -79,17 +83,31 @@ class Command(BaseCommand):
 
     def changes(self):
         plan = []
+        claimed = set()
         for old, new in {**REBUILT, **RENAMED}.items():
+            retired = f'{new}-old'
             for page in Page.objects.descendant_of(self.home).filter(slug=old).specific():
-                siblings = page.get_siblings(inclusive=False)
-                taken = siblings.filter(slug=new).specific().first()
-                if taken and old in RENAMED:
-                    self.stdout.write(f'{old} skipped: "{taken.title}" already uses {new}')
-                elif taken and siblings.filter(slug=f'{new}-old').exists():
-                    raise CommandError(f'Nothing was renamed: {new} and {new}-old are both already used')
-                else:
-                    plan.append((page, new, taken))
+                using = self.pages_using(new, page)
+                if old in RENAMED:
+                    if using or new in claimed:
+                        self.stdout.write(f'{old} skipped: another page uses {new}, or is about to')
+                        continue
+                elif len(using) > 1 or new in claimed:
+                    raise CommandError(f'Nothing was renamed: more than one page would use {new}')
+                elif using and (retired in claimed or self.pages_using(retired, using[0])):
+                    raise CommandError(f'Nothing was renamed: {new} and {retired} are both already used')
+                claimed.add(new)
+                if using:
+                    claimed.add(retired)
+                plan.append((page, new, using[0] if using else None))
         return plan
+
+    def pages_using(self, slug, page):
+        """Pages that would clash with this one if it took the slug."""
+        others = Page.objects.descendant_of(self.home).filter(slug=slug).exclude(pk=page.pk).specific()
+        return [other for other in others
+                if other.is_sibling_of(page) or other.is_child_of(self.home)
+                or isinstance(other, FLAT_ADDRESS_TYPES)]
 
     def list_links_to(self, page):
         """Links chosen with the page picker follow the page, so they'd lead to the old one."""
@@ -102,22 +120,24 @@ class Command(BaseCommand):
         # Unpublished first, or Wagtail would redirect the address to the old page
         if page.live:
             page.unpublish()
-        self.rename(page, f'{page.slug}-old', f'{page.title} (Old)')
+        self.rename(page, f'{page.slug}-old', lambda title: f'{title} (Old)')
 
     def rename_and_redirect(self, page, slug):
         """Wagtail redirects the old address. Menus also link to k12- pages by plain slug."""
         if page.live and page.slug.startswith('k12-'):
             Redirect.objects.update_or_create(
                 old_path=f'/{page.slug}', site=None, defaults={'redirect_page': page, 'redirect_link': ''})
-        self.rename(page, slug, STAXIFY_IN_TITLE.sub('', page.title))
+        self.rename(page, slug, lambda title: STAXIFY_IN_TITLE.sub('', title))
 
-    def rename(self, page, slug, title):
+    def rename(self, page, slug, retitle):
         page.slug = slug
-        page.title = page.draft_title = title
+        page.title = retitle(page.title)
+        page.draft_title = retitle(page.draft_title)
         # Not validated: pages from before a field became required would fail
         page.save(clean=False)
         # The editor opens the latest revision, so publishing it would bring the old slug back
         revision = page.latest_revision
         if revision:
+            title = retitle(revision.content['title'])
             content = {**revision.content, 'slug': slug, 'title': title, 'draft_title': title}
-            Revision.objects.filter(pk=revision.pk).update(content=content, object_str=str(page))
+            Revision.objects.filter(pk=revision.pk).update(content=content, object_str=title)

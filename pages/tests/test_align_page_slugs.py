@@ -113,6 +113,37 @@ class AlignPageSlugsTests(TestCase):
             self.run_command('--commit')
         self.assertEqual(self.page(self.new_k12).slug, 'k12-staxify')
 
+    def test_finds_a_page_using_the_slug_in_another_folder(self):
+        self.old_faq.delete()
+        self.subjects.refresh_from_db()
+        nested = self.subjects.add_child(instance=FlexPage(title='FAQ', slug='faq', body=[], layout=[]))
+        self.run_command('--commit')
+        self.assertEqual((self.page(nested).slug, self.page(nested).live), ('faq-old', False))
+        self.assertEqual(self.page(self.new_faq).slug, 'faq')
+
+    def test_stops_if_two_pages_already_use_the_slug(self):
+        self.subjects.add_child(instance=FlexPage(title='FAQ', slug='faq', body=[], layout=[]))
+        with self.assertRaisesMessage(CommandError, 'more than one page would use faq'):
+            self.run_command('--commit')
+        self.assertTrue(self.page(self.old_faq).live)
+
+    def test_skips_a_plain_rename_to_a_slug_a_retired_page_is_taking(self):
+        retired = self.flex('Higher Ed', 'higher-education')
+        self.flex('Higher Ed - Staxify', 'higher-education-staxify')
+        older = self.flex('HE Main Page', 'he-main-page')
+        self.assertIn('he-main-page skipped', self.run_command('--commit'))
+        self.assertEqual(self.page(retired).slug, 'higher-education-old')
+        self.assertEqual(self.page(older).slug, 'he-main-page')
+
+    def test_keeps_a_draft_title(self):
+        self.new_faq.title = 'Help Center'
+        self.new_faq.save_revision()
+        self.run_command('--commit')
+        page = self.page(self.new_faq)
+        self.assertEqual((page.title, page.draft_title), ('FAQ', 'Help Center'))
+        page.latest_revision.publish()
+        self.assertEqual(self.page(self.new_faq).title, 'Help Center')
+
     def test_skips_a_plain_rename_when_the_slug_is_taken(self):
         self.old_k12.refresh_from_db()
         self.add(self.old_k12, K12Subject, 'American Government', 'k12-american-government')
