@@ -10,6 +10,7 @@ from wagtail.api import APIField
 from openstax.api_fields import ExpandedRichTextField
 from openstax.functions import build_image_url
 from openstax.preview import FrontendPreviewMixin
+from pages.addresses import FlatAddressMixin
 
 
 from pages.custom_blocks import ImageBlock, \
@@ -20,7 +21,7 @@ from .bases import Group
 
 
 
-class AboutUsPage(FrontendPreviewMixin, Page):
+class AboutUsPage(FrontendPreviewMixin, FlatAddressMixin, Page):
     who_heading = models.CharField(max_length=255)
     who_paragraph = models.TextField()
     who_image = models.ForeignKey(
@@ -110,7 +111,7 @@ class AboutUsPage(FrontendPreviewMixin, Page):
     ]
 
     template = 'page.html'
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     max_count = 1
 
 
@@ -118,7 +119,7 @@ class OpenStaxPeople(Orderable, Group):
     marketing_video = ParentalKey('pages.TeamPage', related_name='openstax_people')
 
 
-class TeamPage(FrontendPreviewMixin, Page):
+class TeamPage(FrontendPreviewMixin, FlatAddressMixin, Page):
     header = models.TextField(max_length=255)
     subheader = models.TextField(max_length=255)
     header_image = models.ForeignKey(
@@ -174,10 +175,11 @@ class TeamPage(FrontendPreviewMixin, Page):
     ]
 
     template = 'page.html'
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     max_count = 1
 
 
-class LearningResearchPage(FrontendPreviewMixin, Page):
+class LearningResearchPage(FrontendPreviewMixin, FlatAddressMixin, Page):
     mission_body = models.TextField()
     banner_header = models.TextField(default='', blank=True)
     banner_body = models.TextField(default='', blank=True)
@@ -314,11 +316,11 @@ class LearningResearchPage(FrontendPreviewMixin, Page):
     ]
 
     template = 'page.html'
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     max_count = 1
 
 
-class Careers(FrontendPreviewMixin, Page):
+class Careers(FrontendPreviewMixin, FlatAddressMixin, Page):
     intro_heading = models.CharField(max_length=255)
     careers_content = RichTextField()
     promote_image = models.ForeignKey(
@@ -353,7 +355,7 @@ class Careers(FrontendPreviewMixin, Page):
     ]
 
     template = 'page.html'
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     max_count = 1
 
 

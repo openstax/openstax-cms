@@ -8,6 +8,7 @@ from wagtail.api import APIField
 
 from openstax.functions import build_image_url
 from openstax.preview import FrontendPreviewMixin
+from pages.addresses import FlatAddressMixin
 from news.models import BlogStreamBlock  # for use on the ImpactStories
 
 
@@ -19,7 +20,7 @@ from pages.custom_blocks import ImageBlock, \
 
 
 
-class Supporters(FrontendPreviewMixin, Page):
+class Supporters(FrontendPreviewMixin, FlatAddressMixin, Page):
     banner_heading = models.CharField(default='', max_length=255)
     banner_description = models.TextField(default='')
     banner_image = models.ForeignKey(
@@ -84,11 +85,11 @@ class Supporters(FrontendPreviewMixin, Page):
 
     template = 'page.html'
 
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     max_count = 1
 
 
-class MapPage(FrontendPreviewMixin, Page):
+class MapPage(FrontendPreviewMixin, FlatAddressMixin, Page):
     header_text = models.CharField(max_length=255)
     map_image = models.ForeignKey(
         'wagtailimages.Image',
@@ -210,7 +211,7 @@ class MapPage(FrontendPreviewMixin, Page):
 
     template = 'page.html'
 
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     max_count = 1
 
 
@@ -264,7 +265,7 @@ class ImpactStory(FrontendPreviewMixin, Page):
         return []
 
 
-class Impact(FrontendPreviewMixin, Page):
+class Impact(FrontendPreviewMixin, FlatAddressMixin, Page):
     reach = StreamField(
         blocks.StreamBlock([
             ('content', blocks.StructBlock([
@@ -362,7 +363,7 @@ class Impact(FrontendPreviewMixin, Page):
         APIField('search_description'),
     ]
 
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     subpage_types = ['pages.ImpactStory']
     max_count = 1
     template = 'page.html'

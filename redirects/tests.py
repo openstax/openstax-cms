@@ -5,7 +5,7 @@ from wagtail.contrib.redirects.models import Redirect
 from wagtail.models import Site
 
 from news.models import NewsArticle, NewsIndex
-from pages.models import FlexPage, GeneralPage, RootPage
+from pages.models import FlexPage, Folder, GeneralPage, RootPage
 
 
 class RedirectFormTests(TestCase):
@@ -71,6 +71,11 @@ class RedirectFormTests(TestCase):
             with self.subTest(path=path):
                 self.assertRejected(self.submit(path), 'see the live page')
         self.assertFalse(Redirect.objects.exists())
+
+    def test_section_page_in_a_folder_is_still_found(self):
+        folder = self.home.add_child(instance=Folder(title='Teach', slug='teach-pages'))
+        NewsIndex.objects.get().move(folder, pos='last-child')
+        self.assertRejected(self.submit('/blog'), 'see the live page')
 
     def test_only_the_chosen_site_is_checked(self):
         other_home = self.home.get_parent().add_child(

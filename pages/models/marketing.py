@@ -9,6 +9,7 @@ from wagtail.api import APIField
 from openstax.api_fields import ExpandedRichTextField
 from openstax.functions import build_document_url
 from openstax.preview import FrontendPreviewMixin
+from pages.addresses import FlatAddressMixin
 
 from pages.custom_blocks import APIImageChooserBlock, \
     FAQBlock, \
@@ -18,7 +19,7 @@ from pages.custom_blocks import APIImageChooserBlock, \
 
 
 
-class WebinarPage(FrontendPreviewMixin, Page):
+class WebinarPage(FrontendPreviewMixin, FlatAddressMixin, Page):
     heading = models.CharField(max_length=255)
 
     content_panels = [
@@ -34,11 +35,11 @@ class WebinarPage(FrontendPreviewMixin, Page):
         APIField('search_description'),
     ]
 
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     template = 'page.html'
 
 
-class AllyLogos(FrontendPreviewMixin, Page):
+class AllyLogos(FrontendPreviewMixin, FlatAddressMixin, Page):
     heading = models.CharField(max_length=255)
     description = RichTextField()
     ally_logos_heading = models.CharField(max_length=255)
@@ -91,10 +92,10 @@ class AllyLogos(FrontendPreviewMixin, Page):
     ]
 
     template = 'page.html'
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
 
 
-class Assignable(FrontendPreviewMixin, Page):
+class Assignable(FrontendPreviewMixin, FlatAddressMixin, Page):
     heading_image = models.ForeignKey(
         'wagtailimages.Image',
         null=True,
@@ -251,6 +252,6 @@ class Assignable(FrontendPreviewMixin, Page):
         FieldPanel('promote_image')
     ]
 
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     template = 'page.html'
     max_count = 1

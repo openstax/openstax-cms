@@ -123,7 +123,7 @@ class Subjects(FrontendPreviewMixin, Page):
 
     template = 'page.html'
 
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     subpage_types = ['pages.Subject']
     max_count = 1
 

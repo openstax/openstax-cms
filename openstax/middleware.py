@@ -24,7 +24,7 @@ from openstax.frontend_routes import (
 from openstax.functions import build_image_url
 from news.models import NewsArticle, NewsIndex
 from pages.models import (
-    Supporters, PrivacyPolicy, K12Subject, Subject, Subjects, RootPage, FlexPage, GeneralPage,
+    Supporters, PrivacyPolicy, K12Subject, Subject, Subjects, RootPage, FlexPage,
 )
 
 
@@ -216,9 +216,10 @@ class CommonMiddlewareOpenGraphRedirect(CommonMiddleware):
             return None
         pages = self.live_public(Page.objects).filter(
             slug=route, locale=Locale.get_default(), depth__gt=site.root_page.depth + 1,
-        ).descendant_of(site.root_page).type(FlexPage, GeneralPage)
+        ).descendant_of(site.root_page)
         for page in pages.specific():
-            if page.get_url_parts()[2] == f'/{route}':
+            url_parts = page.get_url_parts()
+            if url_parts and url_parts[2].rstrip('/') == f'/{route}':
                 return page
         return None
 
