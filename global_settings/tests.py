@@ -5,7 +5,10 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from botocore.exceptions import ClientError, NoCredentialsError
+from django.contrib.auth.models import User
+from django.contrib.messages import get_messages
 from django.test import TestCase, Client, RequestFactory
+from django.urls import reverse
 from django.utils import timezone
 from wagtail.contrib.sitemaps.sitemap_generator import Sitemap
 from wagtail.models import Page, Site
@@ -195,6 +198,45 @@ class InvalidateCloudfrontCachesTests(TestCase):
         self.create_invalidation.side_effect = NoCredentialsError()
         with self.assertLogs('global_settings.functions', level='WARNING'):
             self.assertFalse(invalidate_cloudfront_caches('footer'))
+
+
+@patch('global_settings.views.invalidate_cloudfront_caches', return_value=True)
+class ClearCacheViewTests(TestCase):
+    def setUp(self):
+        self.url = reverse('clear_entire_cache')
+        self.client.force_login(User.objects.create_superuser('cacheadmin', 'c@openstax.org', 'pw'))
+
+    def _messages(self, response):
+        return [(message.level_tag, str(message)) for message in get_messages(response.wsgi_request)]
+
+    def test_clears_and_returns_to_the_same_page_with_a_banner(self, invalidate):
+        response = self.client.post(self.url, HTTP_REFERER='http://testserver/admin/images/')
+
+        invalidate.assert_called_once_with()
+        self.assertRedirects(response, 'http://testserver/admin/images/', fetch_redirect_response=False)
+        [(level, text)] = self._messages(response)
+        self.assertEqual(level, 'success')
+        self.assertIn('cache cleared', text)
+
+    def test_failure_shows_an_error_banner(self, invalidate):
+        invalidate.return_value = False
+        [(level, text)] = self._messages(self.client.post(self.url))
+        self.assertEqual(level, 'error')
+        self.assertIn('was not cleared', text)
+
+    def test_does_not_redirect_to_another_site(self, _invalidate):
+        response = self.client.post(self.url, HTTP_REFERER='https://evil.example/')
+        self.assertRedirects(response, reverse('wagtailadmin_home'), fetch_redirect_response=False)
+
+    def test_needs_an_admin_login_and_a_post(self, invalidate):
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+        self.client.logout()
+        self.assertRedirects(
+            self.client.post(self.url),
+            f"{reverse('wagtailadmin_login')}?next={self.url}",
+            fetch_redirect_response=False,
+        )
+        invalidate.assert_not_called()
 
 
 class PageInvalidationThrottleTests(TestCase):

@@ -2,9 +2,6 @@ import json
 import os
 import sys
 
-import sentry_sdk
-from sentry_sdk.integrations.django import DjangoIntegration
-
 from dotenv import load_dotenv
 from django.core.exceptions import ImproperlyConfigured
 
@@ -186,7 +183,7 @@ MIDDLEWARE = [
     'oxauth.middleware.AccountsSessionMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
-    'wagtail.contrib.redirects.middleware.RedirectMiddleware',
+    'redirects.middleware.ShortLinkMiddleware',
 ]
 
 AUTHENTICATION_BACKENDS = (
@@ -305,11 +302,14 @@ WAGTAILTRANSFER_CHOOSER_API_PROXY_TIMEOUT = int(os.getenv('WAGTAILTRANSFER_CHOOS
 #     wagtail-transfer breaks only when it enters via the soft edge, which it picks
 #     nondeterministically — otherwise a CircularDependencyException 500. Safe to
 #     drop: run() calls save_revision() on every imported page anyway.
+#   salesforce.school — synced from each environment's own Salesforce, and not
+#     exportable, so following it 404s and the page fails to import.
 WAGTAILTRANSFER_NO_FOLLOW_MODELS = [
     'wagtailcore.page',
     'contenttypes.contenttype',
     'auth.user',
     'wagtailcore.revision',
+    'salesforce.school',
 ]
 
 # The secret key is validated two ways, both living outside this (declarative)
@@ -395,7 +395,7 @@ else:
 WAGTAILTRANSFER_LOOKUP_FIELDS = {
     'snippets.subject':            ['name', 'locale__language_code'],
     'snippets.k12subject':         ['name', 'locale__language_code'],
-    'snippets.role':               ['salesforce_name', 'locale__language_code'],
+    'snippets.role':               ['display_name', 'locale__language_code'],
     'snippets.facultyresource':    ['heading', 'locale__language_code'],
     'snippets.studentresource':    ['heading', 'locale__language_code'],
     'snippets.newssource':         ['name', 'locale__language_code'],
@@ -410,6 +410,8 @@ WAGTAILTRANSFER_LOOKUP_FIELDS = {
     'snippets.amazonbookblurb':    ['locale__language_code'],
     'snippets.contentwarning':     ['locale__language_code'],
     'snippets.requireloginmessage': ['locale__language_code'],
+    # Unique slug, not translatable
+    'pages.persontag':              ['slug'],
 }
 
 # --- Wagtail AI integration -------------------------------------------------
@@ -739,13 +741,8 @@ WAGTAILEMBEDS_FINDERS = [
 # locally and in CI. Guarding on the DSN keeps prod behavior identical.
 SENTRY_DSN = os.getenv('SENTRY_DSN')
 if SENTRY_DSN:
-    sentry_sdk.init(
-        dsn=SENTRY_DSN,
-        integrations=[DjangoIntegration()],
-        traces_sample_rate=0.4,  # limit the number of errors sent from production - 40%
-        send_default_pii=True,  # this will send the user id of admin users only to sentry to help with debugging
-        environment=ENVIRONMENT
-    )
+    from shared.sentry import init_sentry
+    init_sentry(SENTRY_DSN, ENVIRONMENT, SSO_COOKIE_NAME)
 
 # --- PostHog (server-side capture) -----------------------------------------
 # Disabled (no-op) whenever POSTHOG_API_KEY is unset — e.g. local dev and CI.

@@ -1,5 +1,6 @@
 from django.db import models
 from django.core.exceptions import ValidationError
+from django.utils.html import format_html
 
 from wagtail.search import index
 
@@ -291,11 +292,14 @@ class Partner(models.Model):
         return self.partner_name
 
     def partner_logo_tag(self):
-        from django.utils.html import escape, mark_safe
-        if self.partner_logo:
-            return mark_safe(u'<img src="%s" height=50 />' % escape(self.partner_logo.url))
-        else:
-            return mark_safe(u'<img src="" />')
+        if not self.partner_logo:
+            return ''
+        # Inline because Wagtail's admin CSS overrides the height attribute
+        return format_html(
+            '<img src="{}" alt="" style="height: 50px; width: auto; max-width: 200px; object-fit: contain">',
+            self.partner_logo.url,
+        )
+    partner_logo_tag.short_description = 'Logo'
 
     # TODO: the next three methods about reviews should be removed once the FE is updated to not expect them
     @property

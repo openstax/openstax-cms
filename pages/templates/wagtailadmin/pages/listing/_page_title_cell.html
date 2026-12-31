@@ -1,0 +1,20 @@
+{% load l10n wagtailadmin_tags pages_tags %}
+{% comment %}
+    Wagtail's own template plus the page's address, or how many pages a folder holds. Compare it with Wagtail's when upgrading.
+{% endcomment %}
+<td {% if column.classname %}class="{{ column.classname }}"{% endif %} data-listing-page-title>
+    {% include "wagtailadmin/pages/listing/_page_title_explore.html" with page=instance show_locale_labels=show_locale_labels actions_next_url=actions_next_url %}
+    {% page_address instance as address %}
+    {% if instance|is_folder %}
+        <div class="w-text-14 w-font-normal w-text-text-meta">
+            {% if instance.numchild %}Holds {{ instance.numchild }} page{{ instance.numchild|pluralize }}{% else %}Empty{% endif %}
+        </div>
+    {% elif address %}
+        <div class="w-text-14 w-font-normal w-text-text-meta">{{ address }}</div>
+    {% endif %}
+    {% if parent_page %}
+        <div>
+            <a href="{% url 'wagtailadmin_explore' parent_page.id %}">{% icon name="arrow-right" classname="default" %}{{ parent_page.get_admin_display_title }}</a>
+        </div>
+    {% endif %}
+</td>

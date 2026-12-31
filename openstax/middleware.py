@@ -8,10 +8,11 @@ from django.utils.http import escape_leading_slashes
 from django.utils.text import Truncator
 from django.conf import settings
 
+from bs4 import BeautifulSoup, NavigableString
 from ua_parser import user_agent_parser
 from html import unescape
 from urllib.parse import unquote, urlsplit, urlunsplit
-from wagtail.models import Locale, Page
+from wagtail.models import Locale, Page, Site
 from wagtail.rich_text import expand_db_html
 
 from api.models import FeatureFlag
@@ -23,7 +24,7 @@ from openstax.frontend_routes import (
 from openstax.functions import build_image_url
 from news.models import NewsArticle, NewsIndex
 from pages.models import (
-    Supporters, PrivacyPolicy, K12Subject, Subject, Subjects, RootPage, FlexPage,
+    Supporters, PrivacyPolicy, K12Subject, Subject, Subjects, RootPage, FlexPage, GeneralPage,
 )
 
 
@@ -95,9 +96,12 @@ class CommonMiddlewareOpenGraphRedirect(CommonMiddleware):
         'claude-user', 'perplexity-user',
     )
 
-    # FormHeadings copy supports these tags, which only the frontend
-    # interpolates (from the signed-in user's profile).
-    PLACEHOLDER_TAG = re.compile(r'\{\{\w+\}\}')
+    # Merge tags in FormHeadings and flex page copy, eg {{first_name|there}},
+    # which only the frontend fills in (from the signed-in user's profile).
+    PLACEHOLDER_TAG = re.compile(r'\{\{\s*\w+\s*(?:\|([^{}]*))?\}\}')
+
+    # Text inside these isn't prose, and the frontend leaves it alone
+    RAW_TEXT_TAGS = ['script', 'style', 'noscript', 'iframe', 'xmp', 'noembed', 'noframes', 'plaintext']
 
     # Rich-text tags that end a run of prose. Only block-level ones and <br>:
     # substituting every tag would put a space before the '.' after a link.
@@ -150,6 +154,10 @@ class CommonMiddlewareOpenGraphRedirect(CommonMiddleware):
                         template = self.build_template(
                             instance, full_url, was_remapped, request)
                         return HttpResponse(template)
+
+                    page = self.page_below_a_section(route)
+                    if page:
+                        return page.serve(request).render()
         return self.get_response(request)
 
     def get_page(self, url_path, page_slug, was_remapped=False):
@@ -197,6 +205,23 @@ class CommonMiddlewareOpenGraphRedirect(CommonMiddleware):
         else:
             return self.page_by_slug(page_slug, was_remapped)
 
+    def page_below_a_section(self, route):
+        """ The page whose address is /<slug> though it sits deeper in the tree.
+
+            Wagtail finds pages by their place in the tree, so it would 404.
+            Pages directly under the home page are left to Wagtail.
+        """
+        site = Site.objects.filter(is_default_site=True).select_related('root_page').first()
+        if not site or not route or '/' in route:
+            return None
+        pages = self.live_public(Page.objects).filter(
+            slug=route, locale=Locale.get_default(), depth__gt=site.root_page.depth + 1,
+        ).descendant_of(site.root_page).type(FlexPage, GeneralPage)
+        for page in pages.specific():
+            if page.get_url_parts()[2] == f'/{route}':
+                return page
+        return None
+
     def frontend_only_response(self, route, full_url):
         """ Crawler snapshot for a route osweb serves from the SPA with no CMS
             page of its own. Returns None if `route` isn't one of them, so the
@@ -227,7 +252,7 @@ class CommonMiddlewareOpenGraphRedirect(CommonMiddleware):
         # field -- a crawler is never signed in, and the logged-in variants are
         # the ones that carry {{first_name}} tags.
         heading = self.strip_placeholders(heading)
-        description_html = self.strip_placeholders(expand_db_html(
+        description_html = self.strip_rich_text_placeholders(expand_db_html(
             getattr(headings, '{}_intro_description'.format(route), '') or ''
         ))
 
@@ -243,11 +268,27 @@ class CommonMiddlewareOpenGraphRedirect(CommonMiddleware):
 
     @classmethod
     def strip_placeholders(cls, text):
-        """ Drop any {{tag}} the frontend would have interpolated. Nothing
-            interpolates them here, so one left in place would be published
+        """ Replace each {{tag|fallback}} with its fallback, or with nothing.
+            Nothing fills tags in here, so one left in place would be published
             verbatim to a crawler.
         """
-        return cls.PLACEHOLDER_TAG.sub('', text)
+        return cls.PLACEHOLDER_TAG.sub(lambda tag: (tag.group(1) or '').strip(), text)
+
+    @classmethod
+    def strip_rich_text_placeholders(cls, html):
+        """ strip_placeholders() for markup: only text is rewritten, so tags in
+            attributes and link targets stay as written.
+        """
+        if not cls.PLACEHOLDER_TAG.search(html):
+            return html
+        soup = BeautifulSoup(html, 'html.parser')
+        changed = False
+        for node in soup.find_all(string=cls.PLACEHOLDER_TAG):
+            # exact type: comments and script or style bodies are subclasses
+            if type(node) is NavigableString and not node.find_parent(cls.RAW_TEXT_TAGS):
+                node.replace_with(cls.strip_placeholders(node))
+                changed = True
+        return str(soup) if changed else html
 
     @classmethod
     def meta_description(cls, rich_text, limit=155):
@@ -333,12 +374,12 @@ class CommonMiddlewareOpenGraphRedirect(CommonMiddleware):
         # seo_title|default:page.title, so a crawler served this snapshot
         # instead of that template was the only visitor losing the editor's
         # chosen title.
-        display_title = page.seo_title if page.seo_title else page.title
+        display_title = self.strip_placeholders(page.seo_title if page.seo_title else page.title)
         # Escaped for the same reason build_snapshot escapes: these are CMS
         # strings going into attributes, and a quote in one would end the
         # attribute early.
         display_title = escape(display_title)
-        description = escape(page.search_description)
+        description = escape(self.strip_placeholders(page.search_description))
         page_url = escape(page_url)
         image_url = escape(image_url)
         return f'''<!DOCTYPE html>

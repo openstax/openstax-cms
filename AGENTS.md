@@ -6,10 +6,10 @@ OpenStax CMS is a content management system built with **Wagtail CMS** on top of
 
 ## Technology Stack
 
-- **Framework**: Django 5.2
-- **CMS**: Wagtail 7.4 (LTS)
-- **Database**: PostgreSQL (≥ 13) or SQLite
-- **Language**: Python ≥ 3.11 (project virtualenv runs 3.14)
+- **Framework**: Django 6.1
+- **CMS**: Wagtail 8.1
+- **Database**: PostgreSQL (≥ 15) or SQLite
+- **Language**: Python ≥ 3.12 (project virtualenv runs 3.14)
 
 ## Local Environment (IMPORTANT)
 
@@ -71,8 +71,8 @@ openstax-cms/
 
 ### Prerequisites
 
-- Python ≥ 3.11
-- PostgreSQL ≥ 13 (or use SQLite for development)
+- Python ≥ 3.12
+- PostgreSQL ≥ 15 (or use SQLite for development)
 - pip (Python package manager)
 
 ### Installation Steps
@@ -145,8 +145,41 @@ publishes** (a human reviews and publishes in the Wagtail admin).
   AI-authoring spec and the in-CMS MCP server plan (`django-mcp-server` +
   `django-oauth-toolkit` + DCR) live there.
 
-Wagtail 7.4 note: prefer **deferred validation** for draft saves (required-field
+Prefer **deferred validation** for draft saves (required-field
 checks happen at publish time) and `ImageRenditionField` for headless images.
+
+## Redirects
+
+Editors manage redirects in Wagtail's redirects app. Our `redirects/` app adds a
+Created column and the link type, created date and near-duplicate filters to the
+list, and leaves out Wagtail's Site and Type columns. `redirects/wagtail_hooks.py` registers the list URLs ahead of Wagtail's own, so
+`wagtailredirects:index` still reverses correctly.
+
+nginx (`bit-deployment`, `nginx_cms`) sends only `/l/` and `/r/` paths to Django for
+every visitor. For other paths, crawlers reach Django and browsers get os-webview.
+os-webview asks `GET /apps/cms/api/redirects/?path=/old-page` before it shows a
+not-found page, which is how the redirects Wagtail creates on a slug change reach
+visitors. The answer is `{"location": ...}`, or a 404 when there is no redirect.
+CloudFront keeps a 200 for a year, so saving or deleting a redirect and publishing or
+unpublishing a page all invalidate this path.
+
+A redirect is only followed when nothing is at its address. `redirects/forms.py`
+rejects an address where a live page already shows, and a redirect with no
+destination. It covers the add and edit forms. Wagtail's CSV import builds its own form,
+so imported rows skip these checks. Built-in os-webview routes such as `/adoption` have
+no CMS page and aren't checked; the form's help text asks editors to open the address first.
+
+`redirects/middleware.py` handles `/l/` and `/r/` links. It counts clicks per day in
+`ShortLinkClicks` (GETs that don't look like bots), which the list shows as "Clicks,
+last 90 days". CloudFront must not cache these paths, or the clicks never reach the
+CMS. The middleware also copies `utm_*` tags to an openstax.org destination, because GA
+and PostHog see only the page the visitor lands on.
+
+## Process Warm-up
+
+`openstax/wsgi.py` calls `openstax/warmup.py` so a new worker's first request doesn't
+pay for loading URLs, hooks and admin templates. uWSGI forks its workers after that
+import, so nothing in the warm-up may query the database.
 
 ## Additional Documentation
 

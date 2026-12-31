@@ -52,7 +52,20 @@ class RenderingConditionBlockTests(TestCase):
         self.assertEqual(values, [
             'role:anonymous', 'role:student', 'role:instructor', 'role:admin',
             'status:verified', 'status:pending', 'school:assignable', 'adopter:yes',
+            'adopter:current', 'adopter:renewal_due', 'adopter:lapsed', 'assignable:user',
+            'level:higher_ed', 'level:k12', 'book:assignable',
         ])
+
+    def test_accepts_the_adoption_and_assignable_segments(self):
+        block = rendering_condition_block()
+        slugs = ['adopter:current', 'adopter:renewal_due', 'adopter:lapsed', 'assignable:user']
+        self.assertEqual(block.clean(slugs), slugs)
+
+    def test_section_gating_offers_levels_and_form_answers(self):
+        labels = dict(rendering_condition_block().field.choices)
+        self.assertEqual(labels['level:k12'], 'Level — K12')
+        self.assertEqual(labels['level:higher_ed'], 'Level — Higher education')
+        self.assertEqual(labels['book:assignable'], 'Form answer — Picked a book available in Assignable')
 
     def test_get_api_representation_joins_several_values(self):
         block = rendering_condition_block()

@@ -1,16 +1,24 @@
 from django.db import models
-from wagtail.admin.panels import FieldPanel, TitleFieldPanel
+from django.forms.utils import ErrorList
+from wagtail import blocks
+from wagtail.admin.panels import FieldPanel, HelpPanel, MultiFieldPanel, PageChooserPanel, TitleFieldPanel
 from wagtail.admin.widgets.slug import SlugInput
 from wagtail.fields import RichTextField, StreamField
-from wagtail.models import Page
+from wagtail.models import Page, Site
+from rest_framework import serializers
 from wagtail.api import APIField
+from wagtail.blocks.struct_block import StructBlockValidationError
 
 from openstax.api_fields import ExpandedRichTextField
+from openstax.frontend_routes import NEXT_PAGE_TYPES, slug_osweb_loads
 from openstax.preview import FrontendPreviewMixin
 
 
+from pages.merge_tags import FORM_HEADING_TAGS, panel_attrs
 from pages.custom_blocks import FAQBlock, \
     BookProviderBlock
+from pages.audiences import ACCOUNT_AUDIENCE_CHOICES, LEVEL_CHOICES
+from pages.shared_blocks import ASSIGNABLE_BOOK_CONDITION, RenderingConditionBlock
 
 
 
@@ -217,6 +225,121 @@ class PrintOrder(FrontendPreviewMixin, Page):
     max_count = 1
 
 
+NEXT_PAGE_HELP = 'Where people go after they submit this form. Leave blank to send them to the partners page.'
+
+AUDIENCE_SIZES_HELP = (
+    '<p>Before you build a page or a rule for one group, check how many people are in it: '
+    '<a href="https://us.posthog.com/project/105101/dashboard/2579524" target="_blank" rel="noopener">'
+    'Form audience sizes in PostHog</a> (needs a PostHog login).</p>'
+)
+
+NEXT_PAGE_RULES_HELP = (
+    'Send some people somewhere else. A rule matches when everything you fill in matches. '
+    'Rules are checked from top to bottom and the first match wins. Signed-out visitors can match '
+    'Level and Assignable book, but the only audience they match is "Role \u2014 Signed out". '
+    'If no rule matches, the default page is used.'
+)
+
+
+def rule_conditions(value):
+    """Groups that must all match. A comma inside a group means any of them."""
+    groups = [
+        ','.join(value.get('audience') or []),
+        value.get('level'),
+        ASSIGNABLE_BOOK_CONDITION if value.get('assignable_book') else '',
+    ]
+    return [group for group in groups if group]
+
+
+class NextPageRuleBlock(blocks.StructBlock):
+    audience = RenderingConditionBlock(
+        choices=ACCOUNT_AUDIENCE_CHOICES,
+        help_text='From their account. Selecting several matches any of them.')
+    level = blocks.ChoiceBlock(
+        choices=LEVEL_CHOICES,
+        required=False,
+        help_text='From the role or school type they gave on the form. Without that, from the school '
+                  'of a signed-in person who is not a student.')
+    assignable_book = blocks.BooleanBlock(
+        required=False,
+        label='Only if they picked at least one book available in Assignable')
+    page = blocks.PageChooserBlock(page_type=NEXT_PAGE_TYPES, required=True)
+
+    def clean(self, value):
+        value = super().clean(value)
+        if not rule_conditions(value):
+            raise StructBlockValidationError(non_block_errors=ErrorList([
+                'Choose an audience or a level, or tick the Assignable book box. '
+                'To send everyone to one page, use the default page instead.'
+            ]))
+        return value
+
+
+def next_page_field():
+    return models.ForeignKey(
+        'wagtailcore.Page',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='+',
+        help_text=NEXT_PAGE_HELP,
+    )
+
+
+def next_page_rules_field():
+    return StreamField([
+        ('rule', NextPageRuleBlock()),
+    ], blank=True, use_json_field=True, default=[], help_text=NEXT_PAGE_RULES_HELP)
+
+
+def public_path(page, request=None):
+    """Path where osweb shows this page to anyone on the request's site, otherwise None."""
+    if page is None or not page.live or page.get_view_restrictions().exists():
+        return None
+    page = page.specific
+    if page._meta.label not in NEXT_PAGE_TYPES:
+        return None
+    # Wagtail only picks the request's site when given Django's request, not DRF's
+    request = getattr(request, '_request', request)
+    url_parts = page.get_url_parts(request)
+    if url_parts is None or url_parts[2] is None:
+        return None
+    if request and url_parts[0] != getattr(Site.find_for_request(request), 'pk', None):
+        return None
+    # RootPage reports its address as '', and tree paths end in a slash
+    path = url_parts[2].rstrip('/') or '/'
+    if path == '/':
+        return path if page._meta.label == 'pages.RootPage' else None
+    # osweb's partners component is found by the route's name
+    if page._meta.label == 'pages.PartnersPage' and page.slug != 'partners':
+        return None
+    return path if slug_osweb_loads(path) == page.slug else None
+
+
+def next_page_config(default_page, rules, request=None):
+    config = {'default': public_path(default_page, request), 'rules': []}
+    for rule in rules:
+        conditions = rule_conditions(rule.value)
+        url = public_path(rule.value['page'], request)
+        if conditions and url:
+            config['rules'].append({'conditions': conditions, 'url': url})
+    return config
+
+
+class NextPageField(serializers.Field):
+    """Reads <field name>_page and <field name>_page_rules, resolved for the request."""
+
+    def __init__(self):
+        super().__init__(source='*', read_only=True)
+
+    def to_representation(self, headings):
+        return next_page_config(
+            getattr(headings, '{}_page'.format(self.field_name)),
+            getattr(headings, '{}_page_rules'.format(self.field_name)),
+            self.context.get('request'),
+        )
+
+
 class FormHeadings(FrontendPreviewMixin, Page):
     LOGGED_IN_HELP = (
         'Optional. Shown to logged-in users instead of the default. '
@@ -233,6 +356,10 @@ class FormHeadings(FrontendPreviewMixin, Page):
     )
     interest_intro_heading = models.CharField(max_length=255)
     interest_intro_description = RichTextField()
+    adoption_next_page = next_page_field()
+    adoption_next_page_rules = next_page_rules_field()
+    interest_next_page = next_page_field()
+    interest_next_page_rules = next_page_rules_field()
     promote_image = models.ForeignKey(
         'wagtailimages.Image',
         null=True,
@@ -242,6 +369,8 @@ class FormHeadings(FrontendPreviewMixin, Page):
     )
 
     api_fields = [
+        APIField('adoption_next', serializer=NextPageField()),
+        APIField('interest_next', serializer=NextPageField()),
         APIField('adoption_intro_heading'),
         APIField('adoption_intro_description', serializer=ExpandedRichTextField()),
         APIField('adoption_logged_in_intro_heading'),
@@ -256,11 +385,22 @@ class FormHeadings(FrontendPreviewMixin, Page):
     content_panels = [
         TitleFieldPanel('title'),
         FieldPanel('adoption_intro_heading'),
-        FieldPanel('adoption_intro_description'),
+        FieldPanel('adoption_intro_description', attrs=panel_attrs(FORM_HEADING_TAGS)),
         FieldPanel('adoption_logged_in_intro_heading'),
-        FieldPanel('adoption_logged_in_intro_description'),
+        FieldPanel('adoption_logged_in_intro_description', attrs=panel_attrs(FORM_HEADING_TAGS)),
+        MultiFieldPanel([
+            HelpPanel(AUDIENCE_SIZES_HELP),
+            PageChooserPanel('adoption_next_page', page_type=NEXT_PAGE_TYPES),
+            FieldPanel('adoption_next_page_rules'),
+        ], heading='After the adoption form'),
         FieldPanel('interest_intro_heading'),
-        FieldPanel('interest_intro_description')
+        FieldPanel('interest_intro_description', attrs=panel_attrs(FORM_HEADING_TAGS)),
+        MultiFieldPanel([
+            HelpPanel(AUDIENCE_SIZES_HELP),
+            PageChooserPanel('interest_next_page', page_type=NEXT_PAGE_TYPES),
+            FieldPanel('interest_next_page_rules'),
+        ], heading='After the interest form',
+            help_text='The K12 pages embed the interest form, so these settings apply there too.'),
     ]
 
     promote_panels = [

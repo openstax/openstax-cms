@@ -3,7 +3,7 @@
  *
  * Implemented as a Wagtail/Stimulus controller (the idiomatic client-side
  * extension mechanism — see Wagtail "Extending client-side"). It is attached via
- * `data-controller="color-input openstax-color-swatches"` on the colour text
+ * `data-controller="openstax-color-swatches"` on the colour text
  * input (see OpenStaxColorInputWidget.build_attrs). Stimulus runs connect() when
  * the element enters the DOM and disconnect() when it leaves — for the initial
  * page, for StreamField/InlinePanel blocks added at runtime, and inside modals —
@@ -69,19 +69,16 @@
             this.wrapper.insertAdjacentElement('afterend', this.panel);
 
             this.onValueChange = this.syncSelection.bind(this);
+            // The package dispatches 'change' on the text input after a native pick.
             this.textInput.addEventListener('input', this.onValueChange);
-            if (this.colorInput) {
-                this.colorInput.addEventListener('input', this.onValueChange);
-            }
+            this.textInput.addEventListener('change', this.onValueChange);
             this.syncSelection();
         }
 
         disconnect() {
             if (this.onValueChange) {
                 this.textInput.removeEventListener('input', this.onValueChange);
-                if (this.colorInput) {
-                    this.colorInput.removeEventListener('input', this.onValueChange);
-                }
+                this.textInput.removeEventListener('change', this.onValueChange);
             }
             if (this.panel) {
                 this.panel.remove();

@@ -134,6 +134,13 @@ key field is `<parent>_ptr`, not `id`. Wagtail's autosave writes new row keys ba
 to `<prefix>-id`, misses, and every autosave re-inserts the new rows on unpublished
 pages. Don't re-enable until Wagtail handles non-`id` keys (upstream issue 14568).
 
+**Merge tags** (`{{first_name|there}}`) are listed in `pages/merge_tags.py` and filled in by os-webview
+(`helpers/merge-tags.ts`), so a new tag needs a change in both repos. A panel with
+`attrs=panel_attrs(...)` offers its tags in the rich text editors inside it
+(`pages/static/pages/js/merge_tags.js`). Two Draftail traps for editor plugins:
+- `window.React` may not be the copy Draftail renders with, so components that use hooks crash. Use a class.
+- Among the command groups, only the first two can go without a label. A third crashes the `/` menu.
+
 ## API
 
 API endpoints documented at: https://github.com/openstax/openstax-cms/wiki/API-Endpoints
@@ -250,6 +257,50 @@ the page lists. Titles and names can change without breaking the link.
   `snippets/wagtail_hooks.py` blocks deleting a subject that a page or its
   latest draft uses.
 - It can't be called `subject`: `pages.Subject` already puts that name on `Page`.
+- The page can sit under a `K12MainPage` or the flex page with the slug `k12`
+  (`can_exist_under`). Its address is `/k12/<subject>` under either one.
+  `manage.py move_k12_subject_pages` moves them all to the flex page (`--commit` to write).
+
+## Page Tree and Addresses
+
+Most page types build their address in `get_url_parts` and ignore their place in the
+tree, so moving a page usually leaves its address alone and creates no redirect. The
+admin page list shows each address under the title: `_page_title_cell.html` in
+`pages/templates/wagtailadmin/pages/listing/` replaces Wagtail's template, so compare
+the two when upgrading Wagtail.
+
+`manage.py group_home_pages` moves pages directly under Home into the groups listed in the
+command (`--commit` to write). District portals, Texas, Campaign pages and Older pages are
+folders. The command also replaces draft pages that earlier stood in for folders.
+
+`pages.Folder` groups pages in the admin. It has no address, can't be published, and can't
+be deleted while it holds pages (`pages/wagtail_hooks.py`). A folder changes the tree path of
+everything inside it, so its `subpage_types` may only list page types that ignore their place
+in the tree. `_page_title_explore.html`, also a copy of Wagtail's, keeps the folder icon for
+folders; Wagtail puts it on every page that has pages inside.
+Both move commands use `pages/page_moves.py`, which stops if an address would change.
+
+`manage.py align_page_slugs` is for dev and staging. It gives rebuilt pages production's slugs
+(`k12-staxify` becomes `k12`), so run it before the move commands, which look pages up by slug.
+
+`manage.py sync_pages_from_prod` (dev and staging) links each page to the live production page
+with the same type, language and slug, then replaces its content through wagtail-transfer.
+Test pages have no match, so they stay. Books and the home page are linked but not updated.
+A page can only be exported if every model it refers to is in `WAGTAILTRANSFER_LOOKUP_FIELDS`,
+the export allowlist or `WAGTAILTRANSFER_NO_FOLLOW_MODELS`, so check those when adding a
+chooser or foreign key to a page type.
+
+Wagtail itself finds pages by tree path, and crawlers get pages from the CMS. The crawler
+middleware's `page_below_a_section` is what serves `/<slug>` for flex and general pages that
+sit deeper in the tree.
+
+Don't rename the slugs `new-subjects`, `openstax-news`, or ones starting with `k12-` or
+ending in `-books` in the admin. The crawler middleware and os-webview look pages up by them.
+
+`pages/templates/page.html` is what crawlers get for most pages, and its
+`get_page_content` tag prints every CharField, TextField and StreamField on the page.
+A new field that holds settings rather than copy goes in that tag's skip list
+(`pages/templatetags/pages_tags.py`).
 
 ## Home Page Workflow (Promote to Home)
 
@@ -321,6 +372,50 @@ form stays until everyone has switched; a later PR removes it.
   with their Accounts match and the roles they still need. Run it before
   turning the flag on in an environment.
 
+## Audiences
+
+`pages/audiences.py` lists the audience slugs editors pick for block rendering conditions,
+next-page rules on the adoption and interest forms, and `SiteBanner.audience`. os-webview
+matches them against the visitor's segments from sfapi's `/api/v1/personalization`, so a
+slug must mean the same thing in all three repos. `adopter:renewal_due` includes everyone
+in `adopter:lapsed`. A `level:` slug comes from a submitted form's answer when there is one,
+otherwise from the school of a signed-in non-student. `book:assignable` comes only from a
+form, so it is offered for blocks and next-page rules and not for banners.
+`SiteBanner.purpose` is os-webview's analytics nudge type, so a new purpose needs a change there too.
+
+## Redirects
+
+Editors manage redirects in Wagtail's redirects app. Our `redirects/` app adds a
+Created column and the link type, created date and near-duplicate filters to the
+list, and leaves out Wagtail's Site and Type columns. `redirects/wagtail_hooks.py` registers the list URLs ahead of Wagtail's own, so
+`wagtailredirects:index` still reverses correctly.
+
+nginx (`bit-deployment`, `nginx_cms`) sends only `/l/` and `/r/` paths to Django for
+every visitor. For other paths, crawlers reach Django and browsers get os-webview.
+os-webview asks `GET /apps/cms/api/redirects/?path=/old-page` before it shows a
+not-found page, which is how the redirects Wagtail creates on a slug change reach
+visitors. The answer is `{"location": ...}`, or a 404 when there is no redirect.
+CloudFront keeps a 200 for a year, so saving or deleting a redirect and publishing or
+unpublishing a page all invalidate this path.
+
+A redirect is only followed when nothing is at its address. `redirects/forms.py`
+rejects an address where a live page already shows, and a redirect with no
+destination. It covers the add and edit forms. Wagtail's CSV import builds its own form,
+so imported rows skip these checks. Built-in os-webview routes such as `/adoption` have
+no CMS page and aren't checked; the form's help text asks editors to open the address first.
+
+`redirects/middleware.py` handles `/l/` and `/r/` links. It counts clicks per day in
+`ShortLinkClicks` (GETs that don't look like bots), which the list shows as "Clicks,
+last 90 days". CloudFront must not cache these paths, or the clicks never reach the
+CMS. The middleware also copies `utm_*` tags to an openstax.org destination, because GA
+and PostHog see only the page the visitor lands on.
+
+## Process Warm-up
+
+`openstax/wsgi.py` calls `openstax/warmup.py` so a new worker's first request doesn't
+pay for loading URLs, hooks and admin templates. uWSGI forks its workers after that
+import, so nothing in the warm-up may query the database.
+
 ## School Sync
 
 `update_schools` copies Salesforce accounts (industry HE or K12, plus "Find Me A
@@ -331,6 +426,9 @@ Home") into `salesforce.School`. It runs two ways:
   removed here too. A missed run is caught by the next one within 3 days.
 - **Monthly, on the 8th:** every school, then the Mapbox upload. This also catches
   anything the daily run missed.
+
+Before a merged school is deleted, pages linked to it (live and draft) move to the
+school it was merged into. If there is none, the link goes blank and Sentry gets a message.
 
 `sync_thank_you_notes` matches notes to these rows by name. It can follow a merged
 account only while the old one is in Salesforce's recycle bin (15 days), so the
@@ -348,6 +446,14 @@ form fields. CloudFront strips cookies and headers on `/apps/cms/api/*`, so the 
 is the only way they arrive. They are untrusted: `browser_ids(request)` validates
 them and drops bad values. Identity is the account UUID, else the browser ID, else
 the SDK's personless ID. The frontend must not also send these two events.
+
+## Sentry
+
+`shared/sentry.py` sets up Sentry when `SENTRY_DSN` is set. `shared/test_sentry.py`
+checks what gets sent, because CI has no DSN. sentry-sdk 3 masks cookies, headers,
+query strings and top-level stack variables. `build_event_mask` covers what it doesn't:
+form fields and values nested in stack variables. The SSO cookie has to be named
+explicitly, because `oxa` doesn't match the SDK's list.
 
 ## Form test receiver
 

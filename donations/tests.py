@@ -574,9 +574,24 @@ class SiteBannerTest(APITestCase, TestCase):
         expected_fields = {
             'id', 'name', 'html_message', 'link_text', 'link_url',
             'banner_thumbnail', 'is_active', 'start_date', 'end_date',
-            'context_filter', 'url_pattern',
+            'context_filter', 'url_pattern', 'purpose', 'audience',
         }
         self.assertEqual(set(banner.keys()), expected_fields)
+        self.assertEqual(banner['audience'], '')
+        self.assertEqual(banner['purpose'], 'donate')
+
+    def test_response_includes_audience(self):
+        self.active_open_ended.audience = 'level:k12'
+        self.active_open_ended.full_clean()
+        self.active_open_ended.save()
+        response = self.client.get('/apps/cms/api/donations/sitebanner/', format='json')
+        audiences = {banner['name']: banner['audience'] for banner in response.data}
+        self.assertEqual(audiences['active-open-ended'], 'level:k12')
+
+    def test_unknown_audience_is_rejected(self):
+        self.active_open_ended.audience = 'book:assignable'
+        with self.assertRaises(ValidationError):
+            self.active_open_ended.full_clean()
 
 
 class ThankYouNotePostHogTest(APITestCase, TestCase):

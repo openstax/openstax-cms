@@ -1,0 +1,18 @@
+{% extends "wagtailadmin/pages/explorable_index_results.html" %}
+{% load wagtailadmin_tags pages_tags %}
+
+{% block before_results %}
+    {% if parent_page|is_folder %}
+        {# Wagtail would warn here that no site is set up, because a folder has no address #}
+        {% if not is_searching and not is_filtering %}
+            <div class="nice-padding">
+                <div class="help-block help-info">
+                    {% icon name="folder" %}
+                    This is a folder. It only groups pages in the CMS, and the pages inside keep their own addresses.
+                </div>
+            </div>
+        {% endif %}
+    {% else %}
+        {{ block.super }}
+    {% endif %}
+{% endblock %}

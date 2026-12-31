@@ -4,6 +4,7 @@ from django.core.exceptions import ValidationError
 from wagtail.admin.panels import FieldPanel, MultiFieldPanel
 from wagtail.models import TranslatableMixin
 from openstax.functions import build_image_url
+from pages.audiences import ACCOUNT_AUDIENCE_CHOICES, LEVEL_AUDIENCE_CHOICES
 
 COLOR_SCHEME_CHOICES = (
     ('red', 'Red'),
@@ -197,6 +198,13 @@ CONTEXT_FILTER_CHOICES = (
     ('url_pattern', 'Specific URL Pattern'),
 )
 
+# The slugs are os-webview's analytics nudge types.
+BANNER_PURPOSE_CHOICES = (
+    ('donate', 'Donation'),
+    ('adoption', 'Adoption or renewal'),
+    ('announcement', 'Other announcement'),
+)
+
 
 class SiteBanner(TranslatableMixin, models.Model):
     name = models.CharField(
@@ -255,6 +263,22 @@ class SiteBanner(TranslatableMixin, models.Model):
         null=True,
         help_text="URL pattern for 'Specific URL Pattern' context (e.g., '/details/books/anatomy')"
     )
+    purpose = models.CharField(
+        max_length=20,
+        default='donate',
+        choices=BANNER_PURPOSE_CHOICES,
+        help_text="What the banner is for. Views and clicks are counted under this purpose. Someone who closes "
+                  "a donation banner sees no donation banner for 7 days. Closing any other banner hides only "
+                  "that one."
+    )
+    audience = models.CharField(
+        max_length=50,
+        blank=True,
+        default='',
+        choices=ACCOUNT_AUDIENCE_CHOICES + LEVEL_AUDIENCE_CHOICES,
+        help_text="Leave empty to show everyone. On a page where a banner for the visitor's audience "
+                  "and a banner for everyone both apply, the audience one is shown."
+    )
 
     def get_banner_thumbnail(self):
         return build_image_url(self.thumbnail)
@@ -264,6 +288,7 @@ class SiteBanner(TranslatableMixin, models.Model):
     panels = [
         FieldPanel('name'),
         FieldPanel('is_active'),
+        FieldPanel('purpose'),
         MultiFieldPanel([
             FieldPanel('start_date'),
             FieldPanel('end_date'),
@@ -271,6 +296,7 @@ class SiteBanner(TranslatableMixin, models.Model):
         MultiFieldPanel([
             FieldPanel('context_filter'),
             FieldPanel('url_pattern'),
+            FieldPanel('audience'),
         ], heading='Targeting'),
         MultiFieldPanel([
             FieldPanel('html_message'),

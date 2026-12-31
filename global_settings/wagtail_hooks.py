@@ -101,9 +101,27 @@ def register_500_menu_item():
     return MenuItem('Generate 500', reverse('throw_error'), classname='icon icon-warning', order=10000)
 
 
+# Wagtail wraps these in require_admin_access
+@hooks.register('register_admin_urls')
+def register_clear_cache_url():
+    return [path('clear-cache/', views.clear_entire_cache, name='clear_entire_cache')]
+
+
 @hooks.register('register_settings_menu_item')
 def register_clear_cache_menu_item():
-    return MenuItem('Clear Cloudfront Cache', reverse('clear_entire_cache'), classname='icon icon-bin', order=11000)
+    url = reverse('clear_entire_cache')
+    return MenuItem(
+        'Clear CloudFront cache',
+        url,
+        name='clear-cloudfront-cache',
+        icon_name='bin',
+        order=11000,
+        attrs={
+            'data-controller': 'w-action',
+            'data-action': 'w-action#post:prevent:stop',
+            'data-w-action-url-value': url,
+        },
+    )
 
 
 # --- Wagtail Transfer "Import" menu ----------------------------------------

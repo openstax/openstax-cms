@@ -81,7 +81,9 @@ class SiteBannerSerializer(serializers.ModelSerializer):
                   'start_date',
                   'end_date',
                   'context_filter',
-                  'url_pattern')
+                  'url_pattern',
+                  'purpose',
+                  'audience')
         read_only_fields = fields
 
 

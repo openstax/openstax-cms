@@ -417,7 +417,14 @@ class K12Subject(FrontendPreviewMixin, Page):
 
     template = 'page.html'
 
-    parent_page_types = ['pages.K12MainPage']
+    parent_page_types = ['pages.K12MainPage', 'pages.FlexPage']
+
+    @classmethod
+    def can_exist_under(cls, parent):
+        # The current K12 page is a FlexPage; other flex pages don't take K12 subjects
+        return super().can_exist_under(parent) and (
+            parent.specific_class is K12MainPage or parent.slug == 'k12'
+        )
 
     class Meta:
         verbose_name = "K12 Subject"

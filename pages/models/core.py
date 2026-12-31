@@ -8,7 +8,7 @@ from wagtail.admin.widgets.slug import SlugInput
 from wagtail import blocks
 from wagtail_html_editor.blocks import EnhancedHTMLBlock
 from wagtail.fields import StreamField
-from wagtail.models import Orderable, Page
+from wagtail.models import Orderable, Page, PagePermissionTester
 from wagtail.api import APIField
 
 from openstax.frontend_routes import PAGE_ROUTES_BY_SLUG
@@ -24,6 +24,7 @@ from pages.shared_blocks import LinkInfoBlock, hex_color_block, \
     gradient_config_options, gradient_block_counts, id_config_block
 
 
+from pages.merge_tags import FLEX_PAGE_TAGS, panel_attrs
 from .constants import BODY_BLOCKS
 
 
@@ -147,12 +148,21 @@ class FlexPageRelatedPage(Orderable):
 
 
 class FlexPage(RootPage):
-    parent_page_types = ['pages.RootPage', 'pages.FlexPage']
-    subpage_types = ['pages.FlexPage']
+    parent_page_types = ['pages.RootPage', 'pages.FlexPage', 'pages.Folder']
+    subpage_types = ['pages.FlexPage', 'pages.K12Subject', 'pages.Folder']
     template = 'page.html'
     max_count = None
 
-    content_panels = RootPage.content_panels + [
+    content_panels = [
+        FieldPanel('body', help_text=(
+            'Text can include merge tags: {{first_name}}, {{last_name}}, {{school}} and {{books}}. '
+            'Names and school come from the form the visitor just sent, or from their account. '
+            'Books come from the form. Add a fallback after a pipe, eg {{first_name|there}}. '
+            'A tag with no value and no fallback shows nothing. To insert one in a text editor, type '
+            '/tag, or select the fallback text and click { }.'
+        ), attrs=panel_attrs(FLEX_PAGE_TAGS)) if getattr(panel, 'field_name', None) == 'body' else panel
+        for panel in RootPage.content_panels
+    ] + [
         AIMultipleChooserPanel(
             'related_pages',
             chooser_field_name='related_page',
@@ -236,3 +246,42 @@ class GeneralPage(FrontendPreviewMixin, Page):
     ]
 
 
+class FolderPermissionTester(PagePermissionTester):
+    def can_publish(self):
+        return False
+
+
+class Folder(Page):
+    """Groups pages in the admin. It has no address and is never live.
+
+    Only add page types here whose address ignores their place in the tree: a folder
+    changes the tree path of everything inside it.
+    """
+    parent_page_types = ['pages.RootPage', 'pages.FlexPage', 'pages.Folder']
+    subpage_types = ['pages.FlexPage', 'pages.GeneralPage', 'pages.Folder']
+    page_description = 'Groups pages in this list. Visitors never see it.'
+    preview_modes = []
+
+    content_panels = [
+        TitleFieldPanel('title', help_text=(
+            'Folders only group pages in the CMS. Visitors never see them, and putting a page in one '
+            'doesn\'t change the page\'s address.'
+        )),
+    ]
+    promote_panels = [FieldPanel('slug', widget=SlugInput, help_text='For CMS use only. It isn\'t an address.')]
+    settings_panels = []
+
+    def save(self, *args, **kwargs):
+        # Wagtail's add view saves a page as live before it checks for permission to publish
+        self.live = False
+        return super().save(*args, **kwargs)
+
+    @property
+    def status_string(self):
+        return 'folder'
+
+    def get_url_parts(self, *args, **kwargs):
+        return None
+
+    def permissions_for_user(self, user):
+        return FolderPermissionTester(user, self)

@@ -59,6 +59,16 @@ class PartnerAdminViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Sync with Salesforce")
 
+    def test_index_limits_logo_size_and_skips_missing_logos(self):
+        partner = Partner.objects.create(partner_name="Acme", partner_logo="partner_logos/acme.png")
+        Partner.objects.create(partner_name="No Logo Inc")
+
+        response = self.client.get(reverse("partners:index"))
+
+        self.assertContains(response, partner.partner_logo.url, count=1)
+        self.assertContains(response, "height: 50px")
+        self.assertNotContains(response, 'src=""')
+
     def test_add_is_denied(self):
         # Wagtail catches the view's PermissionDenied and redirects to the admin
         # home with an error message (its standard permission-denied behaviour).
