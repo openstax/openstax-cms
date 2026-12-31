@@ -80,6 +80,8 @@ class FolderTests(WagtailTestUtils, TestCase):
             self.assertNotContains(response, 'name="action-publish"')
         self.client.post(add, {'title': 'Policies', 'slug': 'policies'})
         self.assertFalse(Folder.objects.get(slug='policies').live)
+        self.client.post(add, {'title': 'Forced', 'slug': 'forced', 'action-publish': 'action-publish'})
+        self.assertFalse(Folder.objects.filter(live=True).exists())
         self.client.post(edit, {'title': 'Old', 'slug': 'older', 'action-publish': 'action-publish'})
         self.assertFalse(Folder.objects.get(pk=self.folder.pk).live)
 

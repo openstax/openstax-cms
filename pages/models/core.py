@@ -271,6 +271,11 @@ class Folder(Page):
     promote_panels = [FieldPanel('slug', widget=SlugInput, help_text='For CMS use only. It isn\'t an address.')]
     settings_panels = []
 
+    def save(self, *args, **kwargs):
+        # Wagtail's add view saves a page as live before it checks for permission to publish
+        self.live = False
+        return super().save(*args, **kwargs)
+
     @property
     def status_string(self):
         return 'folder'

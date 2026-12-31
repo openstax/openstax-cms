@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
-from wagtail.models import Page, Site
+from wagtail.models import GroupPagePermission, Page, Site, WorkflowPage
 
 from pages.models import FlexPage, Folder, GeneralPage
 from pages.page_moves import MoveError, address, move_keeping_addresses
@@ -95,9 +95,11 @@ class Command(BaseCommand):
 
     def is_stand_in(self, group, parent):
         """Whether a folder is still the empty draft page an earlier version of this command made."""
-        return bool(group.title and isinstance(parent, (FlexPage, GeneralPage))
-                    and not parent.live and not parent.first_published_at and not parent.body
-                    and not parent.view_restrictions.exists())
+        if not group.title or not isinstance(parent, (FlexPage, GeneralPage)):
+            return False
+        has_content = any(version.body or getattr(version, 'layout', None)
+                          for version in (parent, parent.get_latest_revision_as_object()))
+        return not (has_content or parent.live or parent.first_published_at or parent.view_restrictions.exists())
 
     def pages_to_move(self, group):
         """The group's pages still directly under Home. An environment may not have them all."""
@@ -151,6 +153,8 @@ class Command(BaseCommand):
         stand_in = Page.objects.get(pk=stand_in.pk)
         if stand_in.get_children().exists():
             raise MoveError(f'"{stand_in.title}" still has pages in it')
+        for model in (GroupPagePermission, WorkflowPage):
+            model.objects.filter(page=stand_in.pk).update(page=folder.pk)
         stand_in.delete()
         return folder
 
