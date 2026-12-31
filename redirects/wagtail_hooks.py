@@ -1,7 +1,13 @@
 from django.urls import path
 from wagtail import hooks
+from wagtail.contrib.redirects import utils
 
+from .import_storage import ConfirmFormStorage
 from .views import RedirectCreateView, RedirectEditView, RedirectIndexView
+
+# WAGTAIL_REDIRECTS_FILE_STORAGE only accepts 'tmp_file' or 'cache', and neither is
+# shared between our workers. This replaces what 'cache' stands for.
+utils.RedirectsCacheStorage = ConfirmFormStorage
 
 
 # Wagtail reverses its wagtailredirects names to these same URLs. The negative order

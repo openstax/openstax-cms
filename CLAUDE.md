@@ -388,6 +388,10 @@ destination. It covers the add and edit forms. Wagtail's CSV import builds its o
 so imported rows skip these checks. Built-in os-webview routes such as `/adoption` have
 no CMS page and aren't checked; the form's help text asks editors to open the address first.
 
+The import keeps the uploaded file in a signed hidden field on its confirm page
+(`redirects/import_storage.py`), because the cache is per worker and the confirm request
+can reach a different one. Django's 2.5 MB limit on form data applies to that field.
+
 `redirects/middleware.py` handles `/l/` and `/r/` links. It counts clicks per day in
 `ShortLinkClicks` (GETs that don't look like bots), which the list shows as "Clicks,
 last 90 days". CloudFront must not cache these paths, or the clicks never reach the
