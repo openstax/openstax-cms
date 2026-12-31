@@ -133,6 +133,7 @@ def _refuse_to_delete_full_folders(request, pages):
             messages.error(request, 'The folder "{}" still has pages in it, and deleting it would delete them '
                                     'too. Move or delete those pages first.'.format(page.title))
             return redirect('wagtailadmin_explore', page.pk)
+    return None
 
 
 @hooks.register('before_delete_page')
@@ -144,3 +145,4 @@ def keep_folders_with_pages(request, page):
 def keep_folders_with_pages_in_bulk(request, action_type, objects, action):
     if action_type == 'delete' and action.model is Page:
         return _refuse_to_delete_full_folders(request, objects)
+    return None
