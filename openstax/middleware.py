@@ -22,7 +22,7 @@ from openstax.frontend_routes import (
     form_route_heading,
 )
 from openstax.functions import build_image_url
-from news.models import NewsArticle, NewsIndex
+from news.models import NewsArticle, NewsIndex, PressRelease
 from pages.models import (
     Supporters, PrivacyPolicy, K12Subject, Subject, Subjects, RootPage, FlexPage,
 )
@@ -182,6 +182,8 @@ class CommonMiddlewareOpenGraphRedirect(CommonMiddleware):
             )
         elif '/blog/' in url_path:
             return self.live_public(NewsArticle.objects).filter(slug=page_slug)
+        elif url_path.startswith('/press/'):
+            return self.live_public(PressRelease.objects).filter(slug=page_slug)
         elif '/privacy' in url_path:
             return self.live_public(PrivacyPolicy.objects).filter(
                 slug='privacy-policy')

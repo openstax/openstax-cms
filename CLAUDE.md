@@ -281,7 +281,7 @@ everything inside it, so a page type may only list `pages.Folder` in `parent_pag
 address ignores its place in the tree (a test in `test_folders.py` checks every type). For a page
 served at `/<slug>`, mix in `pages.addresses.FlatAddressMixin`. `_page_title_explore.html`, also a copy of Wagtail's, keeps the folder icon for
 folders; Wagtail puts it on every page that has pages inside.
-Both move commands use `pages/page_moves.py`, which stops if an address would change.
+Both move commands use `pages/page_moves.py`, which stops if a page's address or who can view it would change.
 
 `manage.py align_page_slugs` is for dev and staging. It gives rebuilt pages production's slugs
 (`k12-staxify` becomes `k12`), so run it before the move commands, which look pages up by slug.

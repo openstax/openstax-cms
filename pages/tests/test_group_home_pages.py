@@ -7,7 +7,7 @@ from django.test import TestCase
 from wagtail.contrib.redirects.models import Redirect
 from wagtail.models import GroupPagePermission, Page, PageViewRestriction, Site, Workflow, WorkflowPage
 
-from news.models import NewsIndex
+from news.models import NewsIndex, PressIndex, PressRelease
 from pages.models import (
     FlexPage, Folder, GeneralPage, InstitutionalPartnership, K12MainPage, K12Subject, RootPage, TeamPage,
 )
@@ -108,6 +108,34 @@ class GroupHomePagesTests(TestCase):
         self.assertIn('Moved 0', out.getvalue())
         self.assertIn('Moved 0', self.run_command('--commit'))
         self.assertEqual(K12Subject.objects.get(pk=biology.pk).get_parent().slug, 'old-k12-subjects')
+
+    def test_crawlers_still_get_press_releases_of_an_archived_index(self):
+        press = self.home.add_child(instance=PressIndex(title='Press', slug='press', live=False))
+        release = press.add_child(instance=PressRelease(
+            title='News', slug='some-news', date='2026-01-01', heading='News', author='A', excerpt='E', body=[]))
+        draft = press.add_child(instance=PressRelease(
+            title='Draft', slug='draft-news', date='2026-01-01', heading='D', author='A', excerpt='E', body=[],
+            live=False))
+        crawler = {'user-agent': 'Googlebot/2.1'}
+        before = self.client.get(f'/press/{release.slug}/', headers=crawler)
+        self.run_command('--commit')
+        self.assertEqual(self.slugs_under('archive-pages')[0], 'press')
+        after = self.client.get(f'/press/{release.slug}/', headers=crawler)
+        self.assertEqual((before.status_code, after.status_code), (200, 200))
+        self.assertEqual(after.content, before.content)
+        self.assertEqual(self.client.get(f'/press/{draft.slug}/', headers=crawler).status_code, 404)
+
+    def test_moves_nothing_when_a_page_would_lose_or_gain_a_restriction(self):
+        private = self.home.add_child(instance=FlexPage(title='Private', slug='private', layout=[], body=[]))
+        page = self.add(private, FlexPage, 'inside')
+        PageViewRestriction.objects.create(page=private, restriction_type=PageViewRestriction.LOGIN)
+        for moved, parent in ((page, self.home), (self.about, private)):
+            old_parent = moved.get_parent().pk
+            with self.assertRaisesMessage(MoveError, 'would change who can view it'):
+                move_keeping_addresses(moved, parent)
+            self.assertEqual(Page.objects.get(pk=moved.pk).get_parent().pk, old_parent)
+        move_keeping_addresses(private, self.k12)
+        self.assertEqual(Page.objects.get(pk=private.pk).get_parent().pk, self.k12.pk)
 
     def test_moves_a_folder_that_belongs_in_another(self):
         older = self.home.add_child(instance=Folder(title='Older pages', slug='older-pages'))
