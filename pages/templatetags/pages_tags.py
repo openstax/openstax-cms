@@ -5,6 +5,7 @@ from wagtail.rich_text import RichText
 from django.db.models import CharField, TextField, URLField
 
 from openstax.middleware import CommonMiddlewareOpenGraphRedirect
+from pages.models import Folder
 
 register = template.Library()
 
@@ -178,6 +179,11 @@ def get_page_content(context, page):
                 pass
 
     return content_items
+
+
+@register.filter
+def is_folder(page):
+    return page.specific_class is Folder
 
 
 @register.simple_tag(takes_context=True)

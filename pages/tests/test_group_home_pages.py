@@ -1,12 +1,13 @@
 from io import StringIO
 from unittest import mock
 
+from django.contrib.auth.models import Group, Permission
 from django.core.management import CommandError, call_command
 from django.test import TestCase
 from wagtail.contrib.redirects.models import Redirect
-from wagtail.models import Page, PageViewRestriction, Site
+from wagtail.models import GroupPagePermission, Page, PageViewRestriction, Site, Workflow, WorkflowPage
 
-from pages.models import FlexPage, GeneralPage, RootPage
+from pages.models import FlexPage, Folder, GeneralPage, RootPage
 from pages.page_moves import MoveError, move_keeping_addresses
 
 
@@ -98,6 +99,71 @@ class GroupHomePagesTests(TestCase):
         self.assertIn('Moved 1', self.run_command('--commit'))
         self.assertEqual(len(self.slugs_under('district-portals')), 3)
 
+    def test_replaces_draft_pages_used_as_folders(self):
+        texas = self.add(self.k12, FlexPage, 'texas-pages', live=False, has_unpublished_changes=True)
+        texes = self.add(texas, FlexPage, 'texes-core-math')
+        older = self.add(self.home, GeneralPage, 'older-pages', live=False, has_unpublished_changes=True)
+        cnx = self.add(older, GeneralPage, 'cnx-404')
+
+        self.assertIn('2 to replace with folders', self.run_command())
+        self.assertFalse(Folder.objects.exists())
+        self.assertIn('replaced 2 with folders', self.run_command('--commit'))
+
+        self.assertFalse(Page.objects.filter(pk__in=[texas.pk, older.pk]).exists())
+        self.assertEqual(Folder.objects.get(slug='texas-pages').get_parent().pk, self.k12.pk)
+        self.assertEqual(self.slugs_under('texas-pages'), ['texes-core-math'])
+        self.assertEqual(self.slugs_under('older-pages'), ['cnx-404', 'one-summit'])
+        for page in (texes, cnx):
+            page = type(page).objects.get(pk=page.pk)
+            self.assertTrue(page.live)
+            self.assertEqual(page.get_url_parts()[2], f'/{page.slug}')
+        self.assertIn('Moved 0, replaced 0', self.run_command('--commit'))
+
+    def test_leaves_a_page_with_content_or_a_restriction_alone(self):
+        older = self.add(self.home, GeneralPage, 'older-pages', live=False)
+        PageViewRestriction.objects.create(page=older, restriction_type=PageViewRestriction.LOGIN)
+        with self.assertRaisesMessage(CommandError, 'another kind of page uses the slug older-pages'):
+            self.run_command('--commit')
+        older.view_restrictions.all().delete()
+        GeneralPage.objects.filter(pk=older.pk).update(body=[('heading', 'Text')])
+        with self.assertRaisesMessage(CommandError, 'another kind of page uses the slug older-pages'):
+            self.run_command('--commit')
+
+    def test_leaves_a_page_with_content_in_its_latest_draft_alone(self):
+        for field, value in (('body', [('html', '<p>Text</p>')]), ('layout', [('landing', {'nav_links': []})])):
+            with self.subTest(field):
+                texas = self.add(self.k12, FlexPage, 'texas-pages', live=False)
+                self.add(self.home, FlexPage, 'texes-core-math')
+                setattr(texas, field, value)
+                texas.save_revision()
+                self.assertFalse(getattr(FlexPage.objects.get(pk=texas.pk), field))
+                with self.assertRaisesMessage(CommandError, 'another kind of page uses the slug texas-pages'):
+                    self.run_command('--commit')
+                Page.objects.get(slug='texas-pages').delete()
+                Page.objects.get(slug='texes-core-math').delete()
+                self.k12.refresh_from_db()
+                self.home.refresh_from_db()
+
+    def test_folder_keeps_the_permissions_and_workflow_of_the_page_it_replaces(self):
+        older = self.add(self.home, GeneralPage, 'older-pages', live=False)
+        permission = GroupPagePermission.objects.create(
+            group=Group.objects.create(name='Archivists'), page=older,
+            permission=Permission.objects.get(content_type__app_label='wagtailcore', codename='change_page'))
+        workflow = Workflow.objects.create(name='Archive review')
+        WorkflowPage.objects.create(workflow=workflow, page=older)
+        self.run_command('--commit')
+        folder = Folder.objects.get(slug='older-pages')
+        permission.refresh_from_db()
+        self.assertEqual(permission.page_id, folder.pk)
+        self.assertEqual(WorkflowPage.objects.get(workflow=workflow).page_id, folder.pk)
+
+    def test_replaces_nothing_when_a_page_inside_cannot_go_in_a_folder(self):
+        texas = self.add(self.k12, FlexPage, 'texas-pages', live=False)
+        self.add(texas, RootPage, 'algebra')
+        with self.assertRaisesMessage(CommandError, "algebra can't go in a folder"):
+            self.run_command('--commit')
+        self.assertTrue(FlexPage.objects.filter(pk=texas.pk).exists())
+
     def test_moves_nothing_when_a_parent_is_missing(self):
         self.assignable.delete()
         with self.assertRaisesMessage(CommandError, 'no page with the slug assignable'):
@@ -105,7 +171,7 @@ class GroupHomePagesTests(TestCase):
         self.assertEqual(self.slugs_under('k12'), [])
 
     def test_moves_nothing_when_a_page_is_the_wrong_type(self):
-        self.add(self.home, GeneralPage, 'student-ai')
+        self.home.add_child(instance=GeneralPage(title='AI', slug='student-ai', body=[]))
         self.add(self.home, FlexPage, 'student-hub')
         with self.assertRaisesMessage(CommandError, 'student-ai is a'):
             self.run_command('--commit')

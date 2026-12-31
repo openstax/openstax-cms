@@ -302,11 +302,14 @@ WAGTAILTRANSFER_CHOOSER_API_PROXY_TIMEOUT = int(os.getenv('WAGTAILTRANSFER_CHOOS
 #     wagtail-transfer breaks only when it enters via the soft edge, which it picks
 #     nondeterministically — otherwise a CircularDependencyException 500. Safe to
 #     drop: run() calls save_revision() on every imported page anyway.
+#   salesforce.school — synced from each environment's own Salesforce, and not
+#     exportable, so following it 404s and the page fails to import.
 WAGTAILTRANSFER_NO_FOLLOW_MODELS = [
     'wagtailcore.page',
     'contenttypes.contenttype',
     'auth.user',
     'wagtailcore.revision',
+    'salesforce.school',
 ]
 
 # The secret key is validated two ways, both living outside this (declarative)
@@ -407,6 +410,8 @@ WAGTAILTRANSFER_LOOKUP_FIELDS = {
     'snippets.amazonbookblurb':    ['locale__language_code'],
     'snippets.contentwarning':     ['locale__language_code'],
     'snippets.requireloginmessage': ['locale__language_code'],
+    # Unique slug, not translatable
+    'pages.persontag':              ['slug'],
 }
 
 # --- Wagtail AI integration -------------------------------------------------
