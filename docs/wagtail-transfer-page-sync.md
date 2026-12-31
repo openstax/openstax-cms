@@ -1,8 +1,13 @@
-# Syncing Existing Pages Across Environments — Future Plan
+# Syncing existing pages across environments
 
 ## Status
 
-**Not implemented.** This document records the options we considered for joining
+**Option 3 is built**, as `manage.py sync_pages_from_prod`. It matches live production pages
+by type, language and slug instead of a mapping file. It runs on dev and staging only, lists
+the pages by default, and replaces matched pages' content with production's when given
+`--commit`. Pages with no match are left alone. Run `align_page_slugs` first.
+
+This document records the options we considered for joining
 pages that exist independently on dev/staging/prod so they can be kept in sync
 with `wagtail-transfer`, and the tradeoffs of each. It exists so the next person
 picking this up has the context.
