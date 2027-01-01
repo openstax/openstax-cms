@@ -1,10 +1,13 @@
 from django.urls import reverse
 
 from wagtail import hooks
+from wagtail.admin import messages
+from wagtail.admin.views import generic
 from wagtail.admin.viewsets.model import ModelViewSet, ModelViewSetGroup
 
 from global_settings.models import Footer, GiveToday
 from global_settings.menu import SettingsLinkMenuItem
+from .banner_overlap import ab_test_rivals
 from .models import DonationPopup, DonationLink, Fundraiser, SiteBanner
 
 
@@ -36,7 +39,36 @@ class FundraiserViewSet(ModelViewSet):
     exclude_form_fields = []
 
 
+class WarnAboutABTestMixin:
+    def save_instance(self):
+        banner = super().save_instance()
+        rivals = ab_test_rivals(banner)
+        if rivals:
+            messages.warning(
+                self.request,
+                "“{}” is in an A/B test with {}. Where they cover the same page at the same time, each "
+                "visitor sees only one, picked at random. If you didn't mean to test them, change the page "
+                "setting, audience or dates on one.".format(
+                    banner, ', '.join(f'“{rival}”' for rival in rivals)))
+        return banner
+
+
+class SiteBannerCreateView(WarnAboutABTestMixin, generic.CreateView):
+    pass
+
+
+class SiteBannerEditView(WarnAboutABTestMixin, generic.EditView):
+    pass
+
+
+class SiteBannerCopyView(WarnAboutABTestMixin, generic.CopyView):
+    pass
+
+
 class SiteBannerViewSet(ModelViewSet):
+    add_view_class = SiteBannerCreateView
+    edit_view_class = SiteBannerEditView
+    copy_view_class = SiteBannerCopyView
     model = SiteBanner
     icon = "doc-full-inverse"
     menu_label = "Site Banners"

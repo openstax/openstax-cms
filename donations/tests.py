@@ -13,6 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from donations.admin import ThankYouNoteAdmin
+from donations.banner_overlap import ab_test_rivals
 from donations.models import DonationPopup, DonationLink, ThankYouNote, Fundraiser, SiteBanner
 from donations.serializers import DonationPopupSerializer, DonationLinkSerializer, FundraiserSerializer
 
@@ -592,6 +593,75 @@ class SiteBannerTest(APITestCase, TestCase):
         self.active_open_ended.audience = 'book:assignable'
         with self.assertRaises(ValidationError):
             self.active_open_ended.full_clean()
+
+
+class SiteBannerABTestWarningTest(TestCase):
+
+    def setUp(self):
+        self.now = timezone.now()
+        self.math = self.banner('Math', url_pattern='/subjects/math')
+
+    def banner(self, name, **fields):
+        fields.setdefault('context_filter', 'url_pattern')
+        return SiteBanner.objects.create(name=name, html_message=name, **fields)
+
+    def rivals(self, banner):
+        return [rival.name for rival in ab_test_rivals(banner)]
+
+    def test_same_page_is_a_test(self):
+        self.assertEqual(self.rivals(self.banner('Math B', url_pattern='/subjects/math')), ['Math'])
+
+    def test_wildcard_covering_the_page_is_a_test_from_either_side(self):
+        wildcard = self.banner('Subjects', url_pattern='/subjects/.*')
+        self.assertEqual(self.rivals(wildcard), ['Math'])
+        self.assertEqual(self.rivals(self.math), ['Subjects'])
+
+    def test_other_pages_scopes_and_audiences_are_not(self):
+        self.banner('Science', url_pattern='/subjects/science')
+        self.banner('Everywhere', context_filter='all')
+        self.banner('Section', context_filter='subjects')
+        self.banner('K12', url_pattern='/subjects/math', audience='level:k12')
+        self.banner('Broken', url_pattern='[')
+        self.banner('Blank', url_pattern=None)
+        self.assertEqual(self.rivals(self.math), [])
+
+    def test_only_banners_that_run_at_the_same_time(self):
+        self.banner('Off', url_pattern='/subjects/math', is_active=False)
+        self.banner('Ended', url_pattern='/subjects/math', end_date=self.now - timedelta(days=1))
+        later = self.banner('Later', url_pattern='/subjects/math', start_date=self.now + timedelta(days=5))
+        self.assertEqual(self.rivals(self.math), ['Later'])
+        self.assertEqual(self.rivals(later), ['Math'])
+        self.math.end_date = self.now + timedelta(days=2)
+        self.math.save()
+        self.assertEqual(self.rivals(self.math), [])
+        self.assertEqual(self.rivals(later), [])
+
+    def test_a_banner_that_is_off_has_no_rivals(self):
+        self.assertEqual(
+            self.rivals(self.banner('Draft', url_pattern='/subjects/math', is_active=False)), [])
+
+    def save_in_admin(self, url, **fields):
+        self.client.force_login(User.objects.create_superuser('editor', 'editor@example.com', 'pw'))
+        data = {'name': 'New', 'html_message': 'Give', 'is_active': 'on', 'purpose': 'donate',
+                'context_filter': 'url_pattern', 'url_pattern': '/subjects/math', 'audience': '', **fields}
+        response = self.client.post(url, data, follow=True)
+        self.assertEqual(response.redirect_chain[-1][1], 302)
+        return response
+
+    def test_admin_warns_on_create_and_edit(self):
+        response = self.save_in_admin(reverse('sitebanner:add'))
+        self.assertContains(response, 'is in an A/B test with “Math”')
+        response = self.client.get(reverse('sitebanner:edit', args=[self.math.pk]))
+        self.assertContains(response, 'To A/B test two banners')
+        response = self.client.post(
+            reverse('sitebanner:edit', args=[self.math.pk]),
+            {'name': 'Math', 'html_message': 'Give', 'is_active': 'on', 'purpose': 'donate',
+             'context_filter': 'url_pattern', 'url_pattern': '/subjects/math', 'audience': ''}, follow=True)
+        self.assertContains(response, 'is in an A/B test with “New”')
+
+    def test_admin_does_not_warn_without_a_rival(self):
+        response = self.save_in_admin(reverse('sitebanner:add'), url_pattern='/subjects/science')
+        self.assertNotContains(response, 'is in an A/B test')
 
 
 class ThankYouNotePostHogTest(APITestCase, TestCase):
