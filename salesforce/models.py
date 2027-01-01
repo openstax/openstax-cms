@@ -301,19 +301,6 @@ class Partner(models.Model):
         )
     partner_logo_tag.short_description = 'Logo'
 
-    # TODO: the next three methods about reviews should be removed once the FE is updated to not expect them
-    @property
-    def reviews(self):
-        return []
-
-    @property
-    def average_rating(self):
-        return {'rating__avg': 0.0}
-
-    @property
-    def rating_count(self):
-        return 0
-
 
 class ResourceDownload(models.Model):
     BOOK_FORMATS = (
