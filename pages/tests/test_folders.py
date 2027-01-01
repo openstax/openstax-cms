@@ -4,7 +4,8 @@ from django.urls import reverse
 from wagtail.models import Page, Site
 from wagtail.test.utils import WagtailTestUtils
 
-from pages.models import FlexPage, Folder, GeneralPage, RootPage
+from news.models import NewsIndex
+from pages.models import FlexPage, Folder, GeneralPage, K12Subject, RootPage, TeamPage
 
 
 class FolderTests(WagtailTestUtils, TestCase):
@@ -53,6 +54,19 @@ class FolderTests(WagtailTestUtils, TestCase):
     def test_pages_inside_keep_their_address(self):
         self.assertEqual(self.inside.get_url_parts()[2], '/cnx-404')
         self.assertIsNone(self.folder.get_url_parts())
+
+    def test_every_type_a_folder_takes_has_an_address_that_ignores_the_tree(self):
+        def address(model, parent):
+            page = model(title='Page', slug='k12-page-books')
+            page.set_url_path(parent)
+            return page.get_url_parts()
+
+        allowed = [model for model in Folder.allowed_subpage_models() if model.is_creatable]
+        for model in (FlexPage, GeneralPage, K12Subject, NewsIndex, TeamPage):
+            self.assertIn(model, allowed)
+        for model in allowed:
+            with self.subTest(model.__name__):
+                self.assertEqual(address(model, self.folder), address(model, self.home))
 
     def test_folder_with_pages_cannot_be_deleted(self):
         for url in (

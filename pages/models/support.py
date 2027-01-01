@@ -12,6 +12,7 @@ from wagtail.blocks.struct_block import StructBlockValidationError
 from openstax.api_fields import ExpandedRichTextField
 from openstax.frontend_routes import NEXT_PAGE_TYPES, slug_osweb_loads
 from openstax.preview import FrontendPreviewMixin
+from pages.addresses import FlatAddressMixin
 
 
 from pages.merge_tags import FORM_HEADING_TAGS, panel_attrs
@@ -23,7 +24,7 @@ from pages.shared_blocks import ASSIGNABLE_BOOK_CONDITION, RenderingConditionBlo
 
 
 
-class ContactUs(FrontendPreviewMixin, Page):
+class ContactUs(FrontendPreviewMixin, FlatAddressMixin, Page):
     tagline = models.CharField(max_length=255)
     mailing_header = models.CharField(max_length=255)
     mailing_address = RichTextField()
@@ -66,11 +67,11 @@ class ContactUs(FrontendPreviewMixin, Page):
 
     template = 'page.html'
 
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     max_count = 1
 
 
-class FAQ(FrontendPreviewMixin, Page):
+class FAQ(FrontendPreviewMixin, FlatAddressMixin, Page):
     intro_heading = models.CharField(max_length=255)
     intro_description = RichTextField()
     promote_image = models.ForeignKey(
@@ -110,10 +111,10 @@ class FAQ(FrontendPreviewMixin, Page):
 
     template = 'page.html'
 
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
 
 
-class ErrataList(FrontendPreviewMixin, Page):
+class ErrataList(FrontendPreviewMixin, FlatAddressMixin, Page):
     correction_schedule = RichTextField()
     deprecated_errata_message = RichTextField(
         help_text="Errata message for deprecated books, controlled via the book state field.")
@@ -161,14 +162,14 @@ class ErrataList(FrontendPreviewMixin, Page):
     ]
 
     template = 'page.html'
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     max_count = 1
 
     def get_sitemap_urls(self, request=None):
         return []
 
 
-class PrintOrder(FrontendPreviewMixin, Page):
+class PrintOrder(FrontendPreviewMixin, FlatAddressMixin, Page):
     intro_heading = models.CharField(max_length=255)
     intro_description = models.TextField()
     featured_provider_intro_blurb = models.TextField()
@@ -221,7 +222,7 @@ class PrintOrder(FrontendPreviewMixin, Page):
 
     template = 'page.html'
 
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     max_count = 1
 
 
@@ -340,7 +341,7 @@ class NextPageField(serializers.Field):
         )
 
 
-class FormHeadings(FrontendPreviewMixin, Page):
+class FormHeadings(FrontendPreviewMixin, FlatAddressMixin, Page):
     LOGGED_IN_HELP = (
         'Optional. Shown to logged-in users instead of the default. '
         'Supports tags: {{first_name}}, {{last_name}}, {{school}}.'
@@ -411,7 +412,7 @@ class FormHeadings(FrontendPreviewMixin, Page):
     ]
 
     template = 'page.html'
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     max_count = 1
 
 

@@ -7,8 +7,12 @@ from django.test import TestCase
 from wagtail.contrib.redirects.models import Redirect
 from wagtail.models import GroupPagePermission, Page, PageViewRestriction, Site, Workflow, WorkflowPage
 
-from pages.models import FlexPage, Folder, GeneralPage, RootPage
+from news.models import NewsIndex, PressIndex, PressRelease
+from pages.models import (
+    FlexPage, Folder, GeneralPage, InstitutionalPartnership, K12MainPage, K12Subject, RootPage, TeamPage,
+)
 from pages.page_moves import MoveError, move_keeping_addresses
+from snippets.models import K12Subject as SubjectSnippet
 
 
 class GroupHomePagesTests(TestCase):
@@ -43,27 +47,110 @@ class GroupHomePagesTests(TestCase):
     def test_only_lists_the_moves_without_commit(self):
         self.add(self.home, FlexPage, 'spare-draft', live=False)
         output = self.run_command()
-        self.assertIn('4 to move', output)
-        self.assertIn('District portals (new folder)', output)
+        self.assertIn('7 to move', output)
+        self.assertIn('District portals (new folder, goes in k12)', output)
+        self.assertIn('Older pages (new folder, goes in Archive)', output)
         self.assertIn('elgin-schools-portal (not live)', output)
         self.assertIn('left under Home:\n  /spare-draft', output)
         self.assertEqual(self.slugs_under('k12'), [])
         self.assertFalse(Page.objects.filter(slug='older-pages').exists())
 
     def test_moves_pages_and_keeps_addresses(self):
-        pages = [self.portal, self.guide, self.summit, self.summit_faqs]
+        pages = [self.portal, self.guide, self.summit, self.summit_faqs, self.about, self.k12, self.assignable]
         before = [page.get_url_parts()[2] for page in pages]
 
-        self.assertIn('Moved 4', self.run_command('--commit'))
+        self.assertIn('Moved 7', self.run_command('--commit'))
 
         self.assertEqual(self.slugs_under('k12'), ['district-portals'])
         self.assertEqual(self.slugs_under('district-portals'), ['crosby-isd-portal', 'elgin-schools-portal'])
         self.assertEqual(self.slugs_under('assignable'), [self.guide.slug])
         self.assertEqual(self.slugs_under('older-pages'), ['one-summit'])
         self.assertEqual(self.slugs_under('one-summit'), ['one-summit-faqs'])
-        self.assertEqual(self.slugs_under(self.home.slug), ['k12', 'assignable', 'about', 'older-pages'])
+        self.assertEqual(self.slugs_under(self.home.slug), ['teach-pages', 'about-pages', 'archive-pages'])
+        self.assertEqual(self.slugs_under('teach-pages'), ['k12', 'assignable'])
+        self.assertEqual(self.slugs_under('archive-pages'), ['older-pages'])
         self.assertEqual([type(p).objects.get(pk=p.pk).get_url_parts()[2] for p in pages], before)
         self.assertFalse(Redirect.objects.exists())
+
+    def test_pages_of_every_kind_keep_their_address(self):
+        partners = self.home.add_child(instance=InstitutionalPartnership(
+            title='Apply', slug='institutional-partnership', heading_year='2026', heading='Apply', quote='Q',
+            quote_author='A'))
+        team = self.home.add_child(instance=TeamPage(title='Team', slug='team', header='Team', subheader='People'))
+        blog = self.home.add_child(instance=NewsIndex(title='Blog', slug='openstax-news'))
+        pages = [partners, team, blog]
+        before = [page.get_url_parts()[2] for page in pages]
+        self.assertEqual(before, ['/institutional-partnership-application', '/team/', '/blog'])
+        crawler = {'user-agent': 'Googlebot/2.1'}
+        snapshot = self.client.get('/team/', headers=crawler)
+
+        self.run_command('--commit')
+
+        self.assertEqual(self.slugs_under('about-pages'), ['about', 'team'])
+        self.assertIn('openstax-news', self.slugs_under('teach-pages'))
+        self.assertEqual([type(p).objects.get(pk=p.pk).get_url_parts()[2] for p in pages], before)
+        response = self.client.get('/team/', headers=crawler)
+        self.assertEqual((response.status_code, response.content), (200, snapshot.content))
+
+    def test_archives_retired_page_types_and_old_k12_subjects(self):
+        old_k12 = self.home.add_child(instance=K12MainPage(title='K12 - old', slug='k12-old'))
+        algebra, biology = (parent.add_child(instance=K12Subject(
+            title=slug, slug=slug, k12_subject=SubjectSnippet.objects.create(name=slug), books_heading='Books',
+            books_short_desc='Books', adoption_link='https://example.com',
+        )) for parent, slug in ((self.k12, 'k12-algebra'), (old_k12, 'k12-biology')))
+        self.run_command('--commit')
+        self.assertEqual(self.slugs_under('archive-pages'), ['k12-old', 'older-pages', 'old-k12-subjects'])
+        self.assertCountEqual(self.slugs_under('old-k12-subjects'), ['k12-algebra', 'k12-biology'])
+        self.assertEqual(K12Subject.objects.get(pk=algebra.pk).get_url_parts()[2], '/k12/algebra')
+
+        out = StringIO()
+        call_command('move_k12_subject_pages', '--commit', stdout=out)
+        self.assertIn('Moved 0', out.getvalue())
+        self.assertIn('Moved 0', self.run_command('--commit'))
+        self.assertEqual(K12Subject.objects.get(pk=biology.pk).get_parent().slug, 'old-k12-subjects')
+
+    def test_crawlers_still_get_press_releases_of_an_archived_index(self):
+        press = self.home.add_child(instance=PressIndex(title='Press', slug='press', live=False))
+        release = press.add_child(instance=PressRelease(
+            title='News', slug='some-news', date='2026-01-01', heading='News', author='A', excerpt='E', body=[]))
+        draft = press.add_child(instance=PressRelease(
+            title='Draft', slug='draft-news', date='2026-01-01', heading='D', author='A', excerpt='E', body=[],
+            live=False))
+        crawler = {'user-agent': 'Googlebot/2.1'}
+        before = self.client.get(f'/press/{release.slug}/', headers=crawler)
+        self.run_command('--commit')
+        self.assertEqual(self.slugs_under('archive-pages')[0], 'press')
+        after = self.client.get(f'/press/{release.slug}/', headers=crawler)
+        self.assertEqual((before.status_code, after.status_code), (200, 200))
+        self.assertEqual(after.content, before.content)
+        self.assertEqual(self.client.get(f'/press/{draft.slug}/', headers=crawler).status_code, 404)
+
+    def test_moves_nothing_when_a_page_would_lose_or_gain_a_restriction(self):
+        private = self.home.add_child(instance=FlexPage(title='Private', slug='private', layout=[], body=[]))
+        page = self.add(private, FlexPage, 'inside')
+        PageViewRestriction.objects.create(page=private, restriction_type=PageViewRestriction.LOGIN)
+        for moved, parent in ((page, self.home), (self.about, private)):
+            old_parent = moved.get_parent().pk
+            with self.assertRaisesMessage(MoveError, 'would change who can view it'):
+                move_keeping_addresses(moved, parent)
+            self.assertEqual(Page.objects.get(pk=moved.pk).get_parent().pk, old_parent)
+        move_keeping_addresses(private, self.k12)
+        self.assertEqual(Page.objects.get(pk=private.pk).get_parent().pk, self.k12.pk)
+
+    def test_moves_a_folder_that_belongs_in_another(self):
+        older = self.home.add_child(instance=Folder(title='Older pages', slug='older-pages'))
+        cnx = self.add(older, GeneralPage, 'cnx-404')
+        self.assertIn('Older pages (goes in Archive)', self.run_command())
+        self.run_command('--commit')
+        self.assertEqual(Folder.objects.get(pk=older.pk).get_parent().slug, 'archive-pages')
+        self.assertEqual(self.slugs_under('older-pages'), ['cnx-404', 'one-summit'])
+        self.assertEqual(GeneralPage.objects.get(pk=cnx.pk).get_url_parts()[2], '/cnx-404')
+        self.assertIn('Moved 0', self.run_command('--commit'))
+
+    def test_leaves_a_page_where_an_editor_put_it(self):
+        self.about.move(self.k12, pos='last-child')
+        self.run_command('--commit')
+        self.assertIn('about', self.slugs_under('k12'))
 
     def test_live_pages_stay_public_inside_an_unpublished_folder(self):
         self.run_command('--commit')

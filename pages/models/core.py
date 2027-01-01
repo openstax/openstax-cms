@@ -254,11 +254,10 @@ class FolderPermissionTester(PagePermissionTester):
 class Folder(Page):
     """Groups pages in the admin. It has no address and is never live.
 
-    Only add page types here whose address ignores their place in the tree: a folder
-    changes the tree path of everything inside it.
+    A folder changes the tree path of everything inside it, so a page type may only list
+    it in parent_page_types if its address ignores the page's place in the tree.
     """
     parent_page_types = ['pages.RootPage', 'pages.FlexPage', 'pages.Folder']
-    subpage_types = ['pages.FlexPage', 'pages.GeneralPage', 'pages.Folder']
     page_description = 'Groups pages in this list. Visitors never see it.'
     preview_modes = []
 

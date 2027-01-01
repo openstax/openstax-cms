@@ -269,16 +269,19 @@ admin page list shows each address under the title: `_page_title_cell.html` in
 `pages/templates/wagtailadmin/pages/listing/` replaces Wagtail's template, so compare
 the two when upgrading Wagtail.
 
-`manage.py group_home_pages` moves pages directly under Home into the groups listed in the
-command (`--commit` to write). District portals, Texas, Campaign pages and Older pages are
-folders. The command also replaces draft pages that earlier stood in for folders.
+`manage.py group_home_pages` sorts the pages under Home into the groups listed in the command,
+which follow the website's menu: Learn, Teach, About, Policies, Archive and so on (`--commit`
+to write). Listed pages only move from directly under Home, so a page an editor puts somewhere
+else stays there. Retired page types and K12 subject pages go to Archive from anywhere outside a
+folder. The command also replaces draft pages that earlier stood in for folders.
 
 `pages.Folder` groups pages in the admin. It has no address, can't be published, and can't
 be deleted while it holds pages (`pages/wagtail_hooks.py`). A folder changes the tree path of
-everything inside it, so its `subpage_types` may only list page types that ignore their place
-in the tree. `_page_title_explore.html`, also a copy of Wagtail's, keeps the folder icon for
+everything inside it, so a page type may only list `pages.Folder` in `parent_page_types` if its
+address ignores its place in the tree (a test in `test_folders.py` checks every type). For a page
+served at `/<slug>`, mix in `pages.addresses.FlatAddressMixin`. `_page_title_explore.html`, also a copy of Wagtail's, keeps the folder icon for
 folders; Wagtail puts it on every page that has pages inside.
-Both move commands use `pages/page_moves.py`, which stops if an address would change.
+Both move commands use `pages/page_moves.py`, which stops if a page's address or who can view it would change.
 
 `manage.py align_page_slugs` is for dev and staging. It gives rebuilt pages production's slugs
 (`k12-staxify` becomes `k12`), so run it before the move commands, which look pages up by slug.
@@ -291,8 +294,8 @@ the export allowlist or `WAGTAILTRANSFER_NO_FOLLOW_MODELS`, so check those when 
 chooser or foreign key to a page type.
 
 Wagtail itself finds pages by tree path, and crawlers get pages from the CMS. The crawler
-middleware's `page_below_a_section` is what serves `/<slug>` for flex and general pages that
-sit deeper in the tree.
+middleware's `page_below_a_section` is what serves `/<slug>` for pages that sit deeper in the
+tree.
 
 Don't rename the slugs `new-subjects`, `openstax-news`, or ones starting with `k12-` or
 ending in `-books` in the admin. The crawler middleware and os-webview look pages up by them.
@@ -403,6 +406,10 @@ rejects an address where a live page already shows, and a redirect with no
 destination. It covers the add and edit forms. Wagtail's CSV import builds its own form,
 so imported rows skip these checks. Built-in os-webview routes such as `/adoption` have
 no CMS page and aren't checked; the form's help text asks editors to open the address first.
+
+The import keeps the uploaded file in a signed hidden field on its confirm page
+(`redirects/import_storage.py`), because the cache is per worker and the confirm request
+can reach a different one. Django's 2.5 MB limit on form data applies to that field.
 
 `redirects/middleware.py` handles `/l/` and `/r/` links. It counts clicks per day in
 `ShortLinkClicks` (GETs that don't look like bots), which the list shows as "Clicks,
