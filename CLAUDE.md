@@ -305,6 +305,14 @@ ending in `-books` in the admin. The crawler middleware and os-webview look page
 A new field that holds settings rather than copy goes in that tag's skip list
 (`pages/templatetags/pages_tags.py`).
 
+## Page Privacy
+
+Wagtail's page privacy settings hide a page from everyone on openstax.org, whoever is
+logged in. CloudFront strips cookies from `/apps/cms/api/*` and the pages API has no session
+login, so no visitor ever passes the check. Our copies of Wagtail's privacy templates in
+`pages/templates/wagtailadmin/shared/` tell editors so. Changing a page's privacy or moving it
+clears the page cache. Blog search (`news/search.py`) ignores privacy settings.
+
 ## Home Page Workflow (Promote to Home)
 
 The `RootPage` (site root, serves `/`) never moves between environments — it was
