@@ -293,9 +293,9 @@ A page can only be exported if every model it refers to is in `WAGTAILTRANSFER_L
 the export allowlist or `WAGTAILTRANSFER_NO_FOLLOW_MODELS`, so check those when adding a
 chooser or foreign key to a page type.
 
-Wagtail itself finds pages by tree path, and crawlers get pages from the CMS. The crawler
-middleware's `page_below_a_section` is what serves `/<slug>` for pages that sit deeper in the
-tree.
+Wagtail itself finds pages by tree path. `page_below_a_section` (`pages/addresses.py`) finds a
+page by its `/<slug>` address when it sits deeper in the tree. The crawler middleware uses it, and
+so does `/apps/cms/api/spike/<slug>/`, where os-webview loads the body of general pages.
 
 Don't rename the slugs `new-subjects`, `openstax-news`, or ones starting with `k12-` or
 ending in `-books` in the admin. The crawler middleware and os-webview look pages up by them.

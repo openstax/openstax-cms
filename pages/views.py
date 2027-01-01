@@ -3,6 +3,10 @@ from django.utils.cache import add_never_cache_headers, patch_vary_headers
 from django.views.generic import TemplateView
 
 from wagtail.admin.userbar import Userbar
+from wagtail.models import Site
+from wagtail.views import serve
+
+from pages.addresses import page_below_a_section
 
 
 class HeadlessUserbarView(TemplateView):
@@ -41,3 +45,17 @@ class HeadlessUserbarView(TemplateView):
         return Userbar(object=None, position="bottom-right").get_context_data(
             super().get_context_data(request=self.request, **kwargs)
         )
+
+
+def serve_by_slug(request, slug):
+    """Serve a page by its slug, wherever it is in the tree.
+
+    os-webview loads the body of general pages from spike/<slug>/.
+    """
+    path = f'{slug}/'
+    root = Site.find_for_request(request).root_page
+    if not root.get_children().live().filter(slug=slug).exists():
+        page = page_below_a_section(slug)
+        if page:
+            path = page.url_path.removeprefix(root.url_path)
+    return serve(request, path)

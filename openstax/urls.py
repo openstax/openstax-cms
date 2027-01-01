@@ -19,7 +19,7 @@ from news.feeds import RssBlogFeed, AtomBlogFeed
 from api import urls as api_urls
 from global_settings.views import throw_error, sitemap
 
-from pages.views import HeadlessUserbarView
+from pages.views import HeadlessUserbarView, serve_by_slug
 from redirects.api import redirect_lookup
 
 admin.site.site_header = 'OpenStax'
@@ -74,6 +74,7 @@ urlpatterns = [
     path('apps/cms/api/redirects/', redirect_lookup, name='redirect_lookup'),
 
     # route everything to /api/spike also...
+    path('apps/cms/api/spike/<slug:slug>/', serve_by_slug, name='serve_by_slug'),
     path('apps/cms/api/spike/', include(wagtail_urls)),
     path('sitemap.xml', sitemap),
 
