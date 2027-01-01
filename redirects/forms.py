@@ -1,15 +1,19 @@
 import re
 
 from django import forms
-from django.db.models import Max, Q
+from django.contrib.contenttypes.models import ContentType
+from django.db.models import Q
 from wagtail.contrib.redirects.forms import RedirectForm as WagtailRedirectForm
 from wagtail.contrib.redirects.models import Redirect
-from wagtail.models import Page, Site
+from wagtail.models import Page
 
+from books.models import Book
+from news.models import NewsArticle, PressRelease
 from openstax.frontend_routes import SLUG_MISMATCHES
 from pages.models import FlexPage
 
 SITE_TYPED_INTO_PATH = re.compile(r'^/?(www\.)?openstax\.org(?=/)', re.IGNORECASE)
+ENDS_IN_SLUG = (Book, NewsArticle, PressRelease)
 
 
 def live_pages(site):
@@ -21,11 +25,10 @@ def live_page_at(path, site=None):
     """The live page with this address, on the given site or on any site.
 
     Many page types override get_url_parts, so the tree path can't be used.
-    Their addresses end in the slug or part of it (/k12/algebra is k12-algebra),
-    except for the section pages just below the home page.
+    Books and articles, by far the most pages, always end in their slug. Others may
+    not (/blog is openstax-news), so all of them are checked.
     """
-    home_depth = Site.objects.aggregate(depth=Max('root_page__depth'))['depth'] or 1
-    candidates = Q(depth__lte=home_depth + 1)
+    candidates = ~Q(content_type__in=ContentType.objects.get_for_models(*ENDS_IN_SLUG).values())
     last_part = path.rsplit('/', 1)[-1]
     if last_part:
         candidates |= Q(slug__icontains=last_part)

@@ -1,14 +1,14 @@
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from pages.models import FlexPage, K12Subject
+from pages.models import FlexPage, Folder, K12Subject
 from pages.page_moves import MoveError, address, move_keeping_addresses
 
 
 class Command(BaseCommand):
     help = (
-        'Moves every K12 subject page under the current K12 page (the flex page with the slug '
-        '"k12"). Lists the moves; pass --commit to make them. Safe to run again.'
+        'Moves K12 subject pages under the current K12 page (the flex page with the slug '
+        '"k12"), except the ones in a folder. Lists the moves; pass --commit to make them. Safe to run again.'
     )
 
     def add_arguments(self, parser):
@@ -20,7 +20,8 @@ class Command(BaseCommand):
         except (FlexPage.DoesNotExist, FlexPage.MultipleObjectsReturned) as error:
             raise CommandError(f'Expected one flex page with the slug "k12": {error}')
 
-        pages = list(K12Subject.objects.not_child_of(k12).order_by('path'))
+        pages = [page for page in K12Subject.objects.not_child_of(k12).order_by('path')
+                 if page.get_parent().specific_class is not Folder]
         self.check_moves(pages, k12)
 
         for page in pages:

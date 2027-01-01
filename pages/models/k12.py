@@ -17,6 +17,8 @@ from pages.custom_blocks import FAQBlock, \
 
 import snippets.models as snippets
 
+from .core import Folder
+
 
 
 class K12MainPage(FrontendPreviewMixin, Page):
@@ -199,7 +201,7 @@ class K12MainPage(FrontendPreviewMixin, Page):
 
     max_count = 1
     template = 'page.html'
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     subpage_types = ['pages.K12Subject']
 
 
@@ -417,13 +419,13 @@ class K12Subject(FrontendPreviewMixin, Page):
 
     template = 'page.html'
 
-    parent_page_types = ['pages.K12MainPage', 'pages.FlexPage']
+    parent_page_types = ['pages.K12MainPage', 'pages.FlexPage', 'pages.Folder']
 
     @classmethod
     def can_exist_under(cls, parent):
         # The current K12 page is a FlexPage; other flex pages don't take K12 subjects
         return super().can_exist_under(parent) and (
-            parent.specific_class is K12MainPage or parent.slug == 'k12'
+            parent.specific_class in (K12MainPage, Folder) or parent.slug == 'k12'
         )
 
     class Meta:

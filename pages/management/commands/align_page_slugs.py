@@ -7,10 +7,11 @@ from wagtail.contrib.redirects.models import Redirect
 from wagtail.models import Page, ReferenceIndex, Revision, Site
 
 from global_settings.functions import request_page_invalidation
+from pages.addresses import FlatAddressMixin
 from pages.models import FlexPage, GeneralPage, K12Subject
 
 # Their addresses ignore the pages above them, so two in different folders can clash
-FLAT_ADDRESS_TYPES = (FlexPage, GeneralPage, K12Subject)
+FLAT_ADDRESS_TYPES = (FlatAddressMixin, FlexPage, GeneralPage, K12Subject)
 
 # Rebuilt pages, which take over the address of the page they replaced
 REBUILT = {

@@ -7,7 +7,7 @@ from wagtail.models import Page, PageViewRestriction, Site
 from books.models import Book, BookIndex
 from news.models import NewsArticle, NewsIndex
 from openstax.frontend_routes import NEXT_PAGE_TYPES
-from pages.models import FlexPage, FormHeadings, GeneralPage, PartnersPage, RootPage
+from pages.models import FlexPage, Folder, FormHeadings, GeneralPage, PartnersPage, RootPage
 from pages.models.support import public_path
 from pages.shared_blocks import ACCOUNT_AUDIENCE_CHOICES
 
@@ -145,11 +145,11 @@ class FormNextPageTests(TestCase):
                 self.save(default=page, rules=[self.rule(page, 'role:student')])
                 self.assertEqual(self.api(), NOTHING)
 
-    def test_nested_tree_address_is_left_out(self):
-        section = self.home.add_child(instance=FlexPage(title='Section', slug='section'))
+    def test_page_in_a_folder_keeps_its_path(self):
+        folder = self.home.add_child(instance=Folder(title='Teach', slug='teach-pages'))
         partners = self.add_partners()
-        partners.move(section, pos='last-child')
-        self.assertIsNone(public_path(Page.objects.get(pk=partners.pk)))
+        partners.move(folder, pos='last-child')
+        self.assertEqual(public_path(Page.objects.get(pk=partners.pk)), '/partners')
 
     def test_page_on_another_site_is_left_out(self):
         other = Page.objects.get(title='Root').add_child(instance=RootPage(title='Other', slug='other'))

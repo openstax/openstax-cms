@@ -10,6 +10,7 @@ from openstax.api_fields import ExpandedRichTextField
 from openstax.frontend_routes import PAGE_ROUTES_BY_SLUG
 from openstax.functions import build_image_url
 from openstax.preview import FrontendPreviewMixin
+from pages.addresses import FlatAddressMixin
 
 from salesforce import partner_filters
 
@@ -19,7 +20,7 @@ from pages.custom_blocks import ImageBlock, \
 
 
 
-class Technology(FrontendPreviewMixin, Page):
+class Technology(FrontendPreviewMixin, FlatAddressMixin, Page):
     intro_heading = models.CharField(max_length=255)
     intro_description = RichTextField()
 
@@ -95,11 +96,11 @@ class Technology(FrontendPreviewMixin, Page):
     ]
 
     template = 'page.html'
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     max_count = 1
 
 
-class InstitutionalPartnership(FrontendPreviewMixin, Page):
+class InstitutionalPartnership(FrontendPreviewMixin, FlatAddressMixin, Page):
     heading_image = models.ForeignKey(
         'wagtailimages.Image',
         null=True,
@@ -162,7 +163,7 @@ class InstitutionalPartnership(FrontendPreviewMixin, Page):
         APIField('search_description'),
     ]
 
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     template = 'page.html'
     max_count = 1
 
@@ -174,7 +175,7 @@ class InstitutionalPartnership(FrontendPreviewMixin, Page):
 
         # osweb serves this page at /institutional-partnership-application, not
         # at its slug: /institutional-partnership 301s to /higher-education. So
-        # the tree path this would otherwise report is a URL that redirects
+        # the address this would otherwise report is a URL that redirects
         # away -- which is how it came to be the sitemap entry for a page whose
         # working URL was never listed at all. Same map FlexPage uses.
         route = PAGE_ROUTES_BY_SLUG.get(self.slug)
@@ -185,7 +186,7 @@ class InstitutionalPartnership(FrontendPreviewMixin, Page):
         return url_parts
 
 
-class InstitutionalPartnerProgramPage(FrontendPreviewMixin, Page):
+class InstitutionalPartnerProgramPage(FrontendPreviewMixin, FlatAddressMixin, Page):
     section_1_heading = models.CharField(max_length=255)
     section_1_description = RichTextField()
     section_1_link_text = models.CharField(max_length=255)
@@ -374,11 +375,11 @@ class InstitutionalPartnerProgramPage(FrontendPreviewMixin, Page):
         APIField('section_9_contact_html', serializer=ExpandedRichTextField()),
     ]
 
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     template = 'page.html'
 
 
-class PartnersPage(FrontendPreviewMixin, Page):
+class PartnersPage(FrontendPreviewMixin, FlatAddressMixin, Page):
     heading = models.CharField(max_length=255)
     description = RichTextField()
     header_image = models.ForeignKey(
@@ -447,7 +448,7 @@ class PartnersPage(FrontendPreviewMixin, Page):
         APIField('search_description'),
     ]
 
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     template = 'page.html'
 
 

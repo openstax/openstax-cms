@@ -7,13 +7,14 @@ from wagtail.api import APIField
 
 from openstax.api_fields import ExpandedRichTextField
 from openstax.preview import FrontendPreviewMixin
+from pages.addresses import FlatAddressMixin
 
 
 
 
 
 
-class TermsOfService(FrontendPreviewMixin, Page):
+class TermsOfService(FrontendPreviewMixin, FlatAddressMixin, Page):
     intro_heading = models.CharField(max_length=255)
     terms_of_service_content = RichTextField()
     promote_image = models.ForeignKey(
@@ -49,11 +50,11 @@ class TermsOfService(FrontendPreviewMixin, Page):
 
     template = 'page.html'
 
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     max_count = 1
 
 
-class Accessibility(FrontendPreviewMixin, Page):
+class Accessibility(FrontendPreviewMixin, FlatAddressMixin, Page):
     intro_heading = models.CharField(max_length=255)
     accessibility_content = RichTextField()
     promote_image = models.ForeignKey(
@@ -89,11 +90,11 @@ class Accessibility(FrontendPreviewMixin, Page):
 
     template = 'page.html'
 
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     max_count = 1
 
 
-class Licensing(FrontendPreviewMixin, Page):
+class Licensing(FrontendPreviewMixin, FlatAddressMixin, Page):
     intro_heading = models.CharField(max_length=255)
     licensing_content = RichTextField()
     promote_image = models.ForeignKey(
@@ -129,11 +130,11 @@ class Licensing(FrontendPreviewMixin, Page):
 
     template = 'page.html'
 
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     max_count = 1
 
 
-class PrivacyPolicy(FrontendPreviewMixin, Page):
+class PrivacyPolicy(FrontendPreviewMixin, FlatAddressMixin, Page):
     intro_heading = models.CharField(max_length=255)
     privacy_content = RichTextField()
     promote_image = models.ForeignKey(
@@ -169,7 +170,7 @@ class PrivacyPolicy(FrontendPreviewMixin, Page):
 
     template = 'page.html'
 
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     max_count = 1
 
 

@@ -1370,7 +1370,7 @@ class BookIndex(FrontendPreviewMixin, Page):
 
     template = 'page.html'
 
-    parent_page_types = ['pages.RootPage']
+    parent_page_types = ['pages.RootPage', 'pages.Folder']
     subpage_types = ['books.Book']
     max_count = 1
 
