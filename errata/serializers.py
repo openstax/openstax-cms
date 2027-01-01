@@ -66,6 +66,15 @@ class ErrataSerializer(serializers.ModelSerializer):
             'file_2': {'write_only': True},
         }
 
+    def get_fields(self):
+        fields = super().get_fields()
+        request = self.context.get('request')
+        # ErrataView takes a public submitter's id from their SSO cookie. Validating
+        # the one they sent could reject the post over an id that is never used.
+        if request is not None and request.auth is None:
+            fields.pop('submitted_by_account_id')
+        return fields
+
     def to_representation(self, instance):
         data = super().to_representation(instance)
         for field in SUBMITTER_TEXT_FIELDS:

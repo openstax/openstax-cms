@@ -4,8 +4,14 @@ from unittest import mock
 
 from django.test import SimpleTestCase, TestCase, override_settings
 
+import requests
+from django.test.client import RequestFactory
+
 from shared import analytics
-from shared.test_utilities import RequestMock, capture_with_real_client
+from shared.accounts import AccountsUnavailable, fetch_accounts_user
+from shared.test_utilities import (
+    SSO_TEST_COOKIE, RequestMock, SSOCookieMixin, accounts_response, capture_with_real_client,
+)
 
 
 class TestMockRequest(TestCase):
@@ -138,3 +144,59 @@ class ClientTest(SimpleTestCase):
         self.assertEqual(posthog.call_args.kwargs['super_properties'],
                          {'source': 'server', 'environment': 'prod'})
         self.assertEqual(posthog.return_value.capture.call_count, 2)
+
+
+class FetchAccountsUserTest(SSOCookieMixin, SimpleTestCase):
+    UUID = '467cea6c-8159-40b1-90f1-e9b0dc26344c'
+
+    def request_with_cookie(self, value):
+        request = RequestFactory().post('/apps/cms/api/errata/')
+        if value is not None:
+            request.COOKIES[SSO_TEST_COOKIE] = value
+        return request
+
+    @mock.patch('shared.accounts.requests.get')
+    def test_returns_the_accounts_user_for_a_valid_cookie(self, mock_get):
+        cookie = self.sso_cookie_for(self.UUID)
+        mock_get.return_value = accounts_response(data={'id': 555, 'uuid': self.UUID})
+        self.assertEqual(fetch_accounts_user(self.request_with_cookie(cookie))['id'], 555)
+        mock_get.assert_called_once_with(
+            'https://accounts.test/api/user',
+            headers={'Cookie': f'{SSO_TEST_COOKIE}={cookie}'},
+            timeout=5,
+        )
+
+    @mock.patch('shared.accounts.requests.get')
+    def test_no_cookie_skips_accounts(self, mock_get):
+        self.assertIsNone(fetch_accounts_user(self.request_with_cookie(None)))
+        mock_get.assert_not_called()
+
+    @mock.patch('shared.accounts.requests.get')
+    def test_undecryptable_cookie_skips_accounts(self, mock_get):
+        self.assertIsNone(fetch_accounts_user(self.request_with_cookie('forged')))
+        mock_get.assert_not_called()
+
+    @mock.patch('shared.accounts.requests.get')
+    def test_rejected_session_is_none(self, mock_get):
+        mock_get.return_value = accounts_response(status=403)
+        request = self.request_with_cookie(self.sso_cookie_for(self.UUID))
+        self.assertIsNone(fetch_accounts_user(request))
+
+    @mock.patch('shared.accounts.requests.get')
+    def test_uuid_mismatch_is_none(self, mock_get):
+        mock_get.return_value = accounts_response(data={'id': 1, 'uuid': str(uuid.uuid4())})
+        request = self.request_with_cookie(self.sso_cookie_for(self.UUID))
+        self.assertIsNone(fetch_accounts_user(request))
+
+    @mock.patch('shared.accounts.requests.get')
+    def test_server_error_raises_unavailable(self, mock_get):
+        mock_get.return_value = accounts_response(status=502)
+        request = self.request_with_cookie(self.sso_cookie_for(self.UUID))
+        with self.assertRaises(AccountsUnavailable):
+            fetch_accounts_user(request)
+
+    @mock.patch('shared.accounts.requests.get', side_effect=requests.ConnectionError('down'))
+    def test_network_error_raises_unavailable(self, _get):
+        request = self.request_with_cookie(self.sso_cookie_for(self.UUID))
+        with self.assertRaises(AccountsUnavailable):
+            fetch_accounts_user(request)
