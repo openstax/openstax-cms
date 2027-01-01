@@ -1,0 +1,18 @@
+{% extends 'wagtailadmin/shared/side_panels/includes/status/privacy.html' %}
+{% load wagtailadmin_tags %}
+
+{% block content %}
+    {{ block.super }}
+    {% if page.id %}
+        {% test_page_is_public page as is_public %}
+        <div
+            class="{% if is_public %}w-hidden{% endif %}"
+            data-controller="w-zone"
+            data-action="w-privacy:changed@document->w-zone#switch"
+            data-w-zone-inactive-class="w-hidden"
+            data-w-zone-switch-key-value="!isPublic"
+        >
+            <div class="w-help-text">Hidden from everyone on openstax.org, even people who are logged in.</div>
+        </div>
+    {% endif %}
+{% endblock %}
