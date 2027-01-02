@@ -616,6 +616,23 @@ class SiteBannerABTestWarningTest(TestCase):
         self.assertEqual(self.rivals(wildcard), ['Math'])
         self.assertEqual(self.rivals(self.math), ['Subjects'])
 
+    def test_patterns_are_matched_the_way_the_site_does(self):
+        for first, second, tied in (
+            ('/subjects/math|/blog', '/news/blog', True),
+            ('^/subjects/math$', '/subjects/math$', True),
+            ('^/subjects/math$', '/subjects/.*', True),
+            (r'\/subjects\/math', '/subjects/math/?', True),
+            ('/subjects/(math|science)', '/subjects/science', True),
+            (r'/subjects/\D+', r'/subjects/\d+', False),
+            ('/subjects/math', '/subjects/mathematics', False),
+        ):
+            with self.subTest(first=first, second=second):
+                SiteBanner.objects.all().delete()
+                a = self.banner('A', url_pattern=first)
+                b = self.banner('B', url_pattern=second)
+                self.assertEqual(self.rivals(a), ['B'] if tied else [])
+                self.assertEqual(self.rivals(b), ['A'] if tied else [])
+
     def test_other_pages_scopes_and_audiences_are_not(self):
         self.banner('Science', url_pattern='/subjects/science')
         self.banner('Everywhere', context_filter='all')

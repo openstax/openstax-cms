@@ -4,12 +4,21 @@ from django.db.models import Q
 from django.utils import timezone
 
 
-def _covers(pattern, address):
-    # os-webview matches the whole path, as a JavaScript regular expression.
+def _matches(pattern, address):
+    # The same test as os-webview's `bannerMatchesPath`. With `a|b`, the ^ binds only to
+    # the first choice and the $ only to the last, so re.fullmatch would differ.
     try:
-        return re.fullmatch(pattern, address) is not None
+        return re.search(f'^{pattern}$', address) is not None
     except re.error:
         return False
+
+
+def _addresses(pattern):
+    """The pattern's choices read as plain addresses. Some may not be real ones."""
+    return [
+        re.sub(r'\\(\W)', r'\1', choice.removeprefix('^').removesuffix('$'))
+        for choice in pattern.split('|')
+    ]
 
 
 def _share_a_page(banner, other):
@@ -18,7 +27,10 @@ def _share_a_page(banner, other):
     first, second = banner.url_pattern, other.url_pattern
     if not first or not second:
         return False
-    return first == second or _covers(first, second) or _covers(second, first)
+    return first == second or any(
+        _matches(first, address) and _matches(second, address)
+        for address in _addresses(first) + _addresses(second)
+    )
 
 
 def ab_test_rivals(banner):
