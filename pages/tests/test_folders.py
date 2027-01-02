@@ -1,7 +1,7 @@
 from django.contrib.messages import get_messages
 from django.test import TestCase
 from django.urls import reverse
-from wagtail.models import Page, Site
+from wagtail.models import Page, PageViewRestriction, Site
 from wagtail.test.utils import WagtailTestUtils
 
 from news.models import NewsIndex
@@ -54,6 +54,33 @@ class FolderTests(WagtailTestUtils, TestCase):
     def test_pages_inside_keep_their_address(self):
         self.assertEqual(self.inside.get_url_parts()[2], '/cnx-404')
         self.assertIsNone(self.folder.get_url_parts())
+
+    def test_website_can_load_the_body_of_a_page_inside(self):
+        url = '/apps/cms/api/spike/cnx-404/'
+        self.client.logout()
+        self.inside.body = [('paragraph', '<p>CNX has been retired</p>')]
+        self.inside.save_revision().publish()
+        self.assertContains(self.client.get(url, {'format': 'json'}), 'CNX has been retired')
+        self.assertEqual(self.client.get('/apps/cms/api/spike/older/').status_code, 404)
+        self.assertEqual(self.client.get('/apps/cms/api/spike/no-such-page/').status_code, 404)
+
+        restriction = PageViewRestriction.objects.create(page=self.inside, restriction_type='login')
+        self.assertEqual(self.client.get(url).status_code, 404)
+        restriction.delete()
+
+        self.inside.unpublish()
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+    def test_page_body_comes_from_the_site_that_was_asked(self):
+        home = self.home.get_parent().add_child(instance=RootPage(title='Other', slug='other-home'))
+        Site.objects.create(hostname='other.example.com', root_page=home)
+        folder = home.add_child(instance=Folder(title='Older pages', slug='older'))
+        folder.add_child(instance=GeneralPage(
+            title='Other CNX', slug='cnx-404', body=[('paragraph', '<p>From the other site</p>')]))
+        url = '/apps/cms/api/spike/cnx-404/'
+        with self.settings(ALLOWED_HOSTS=['*']):
+            self.assertContains(self.client.get(url, headers={'host': 'other.example.com'}), 'From the other site')
+            self.assertNotContains(self.client.get(url), 'From the other site')
 
     def test_every_type_a_folder_takes_has_an_address_that_ignores_the_tree(self):
         def address(model, parent):

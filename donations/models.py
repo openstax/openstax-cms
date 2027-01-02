@@ -297,7 +297,12 @@ class SiteBanner(TranslatableMixin, models.Model):
             FieldPanel('context_filter'),
             FieldPanel('url_pattern'),
             FieldPanel('audience'),
-        ], heading='Targeting'),
+        ], heading='Targeting', help_text=(
+            "Each visitor sees one banner at a time. When several fit the page, the most specific one is "
+            "shown: a URL pattern first, then a section such as Blog Pages, then All Pages. "
+            "To A/B test two banners, give them the same page setting, URL pattern and audience, and dates "
+            "that overlap. Each visitor is given one at random and keeps it for up to 30 days."
+        )),
         MultiFieldPanel([
             FieldPanel('html_message'),
             FieldPanel('link_text'),

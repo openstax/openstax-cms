@@ -157,6 +157,13 @@ whose docstring lists every place a new partner field has to be added.
 Errata text is stored as typed and escaped by `ErrataSerializer` on the way out,
 because the site renders it as raw HTML.
 
+`BookBlock`, the book index, and the subject and K12 pages all build book data. Load
+their books with `books.models.load_books()` (or `prefetch_book_relations()` and
+`share_locale_content()`), or each book adds about ten queries. A new relation read by a
+book API field belongs in `prefetch_book_relations()`. `books/test_queries.py` fails when
+the query count grows with the number of books. `build_document_url()` and
+`build_image_url()` look up the default site once per request.
+
 ## Headless Authoring & Draft-Save API
 
 This branch adds an authenticated path for an AI agent (and, soon, an in-CMS MCP
@@ -293,9 +300,9 @@ A page can only be exported if every model it refers to is in `WAGTAILTRANSFER_L
 the export allowlist or `WAGTAILTRANSFER_NO_FOLLOW_MODELS`, so check those when adding a
 chooser or foreign key to a page type.
 
-Wagtail itself finds pages by tree path, and crawlers get pages from the CMS. The crawler
-middleware's `page_below_a_section` is what serves `/<slug>` for pages that sit deeper in the
-tree.
+Wagtail itself finds pages by tree path. `page_below_a_section` (`pages/addresses.py`) finds a
+page by its `/<slug>` address when it sits deeper in the tree. The crawler middleware uses it, and
+so does `/apps/cms/api/spike/<slug>/`, where os-webview loads the body of general pages.
 
 Don't rename the slugs `new-subjects`, `openstax-news`, or ones starting with `k12-` or
 ending in `-books` in the admin. The crawler middleware and os-webview look pages up by them.
@@ -393,6 +400,9 @@ in `adopter:lapsed`. A `level:` slug comes from a submitted form's answer when t
 otherwise from the school of a signed-in non-student. `book:assignable` comes only from a
 form, so it is offered for blocks and next-page rules and not for banners.
 `SiteBanner.purpose` is os-webview's analytics nudge type, so a new purpose needs a change there too.
+
+When several site banners fit a page, os-webview shows the most specific one and picks at random between equals.
+`donations/banner_overlap.py` repeats that rule to warn editors on save, so change both together.
 
 ## Redirects
 

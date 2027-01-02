@@ -118,6 +118,13 @@ API endpoints documented at: https://github.com/openstax/openstax-cms/wiki/API-E
 
 Postman collection: https://www.postman.com/openstax/workspace/cms/overview
 
+`BookBlock`, the book index, and the subject and K12 pages all build book data. Load
+their books with `books.models.load_books()` (or `prefetch_book_relations()` and
+`share_locale_content()`), or each book adds about ten queries. A new relation read by a
+book API field belongs in `prefetch_book_relations()`. `books/test_queries.py` fails when
+the query count grows with the number of books. `build_document_url()` and
+`build_image_url()` look up the default site once per request.
+
 ## Headless Authoring & Draft-Save API
 
 This branch adds an authenticated path for an AI agent (and, soon, an in-CMS MCP
