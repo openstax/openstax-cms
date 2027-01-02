@@ -8,7 +8,7 @@ from wagtail.api import APIField
 
 from openstax.api_fields import ExpandedRichTextField
 from openstax.preview import FrontendPreviewMixin
-from books.models import BookFacultyResources, BookStudentResources
+from books.models import BookFacultyResources, BookStudentResources, load_books
 
 
 from pages.custom_blocks import FAQBlock, \
@@ -260,7 +260,7 @@ class K12Subject(FrontendPreviewMixin, Page):
         if not self.k12_subject:
             return []
         book_data = []
-        for book in self.k12_subject.listed_books().prefetch_related('book_subjects__subject'):
+        for book in load_books(self.k12_subject.listed_books()):
             subjects = [subject.subject_name for subject in book.book_subjects.all()]
             book_data.append({
                 'id': book.id,
@@ -289,15 +289,15 @@ class K12Subject(FrontendPreviewMixin, Page):
             })
         return book_data
 
+    def book_titles(self):
+        return dict(self.k12_subject.listed_books().values_list('pk', 'title')) if self.k12_subject else {}
+
     def student_resource_headers(self):
         student_resource_data = []
-        book_ids = {}
-        for book in self.books:
-            book_id = book.get('id')
-            book_title = book.get('title')
-            book_ids[book_id] = book_title
+        book_ids = self.book_titles()
         for resource in BookStudentResources.objects.filter(display_on_k12=True,
-                                                            book_student_resource_id__in=book_ids).all():
+                                                            book_student_resource_id__in=book_ids).select_related(
+                                                                'resource__icon', 'link_page', 'link_document'):
             link_document_url = None
             if resource.link_document_id is not None:
                 link_document_url = resource.link_document_url
@@ -322,13 +322,10 @@ class K12Subject(FrontendPreviewMixin, Page):
 
     def faculty_resource_headers(self):
         faculty_resource_data = []
-        book_ids = {}
-        for book in self.books:
-            book_id = book.get('id')
-            book_title = book.get('title')
-            book_ids[book_id] = book_title
+        book_ids = self.book_titles()
         for resource in BookFacultyResources.objects.filter(display_on_k12=True,
-                                                            book_faculty_resource_id__in=book_ids).all():
+                                                            book_faculty_resource_id__in=book_ids).select_related(
+                                                                'resource__icon', 'link_page', 'link_document'):
             link_document_url = None
             if resource.link_document_id is not None:
                 link_document_url = resource.link_document_url

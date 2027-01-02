@@ -1,6 +1,7 @@
 import re
 
 from django.conf import settings
+from django.contrib.contenttypes.models import ContentType
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from wagtail.contrib.redirects.models import Redirect
@@ -112,8 +113,15 @@ class Command(BaseCommand):
 
     def list_links_to(self, page):
         """Links chosen with the page picker follow the page, so they'd lead to the old one."""
-        linking = [str(source) for source, _ in
-                   ReferenceIndex.get_references_to(page).group_by_source_object() if source]
+        linking = []
+        # group_by_source_object() raises if the index still lists something that was deleted
+        sources = ReferenceIndex.get_references_to(page).order_by().values_list(
+            'base_content_type', 'object_id').distinct()
+        for content_type, pk in sources:
+            model = ContentType.objects.get_for_id(content_type).model_class()
+            source = model and model._base_manager.filter(pk=pk).first()
+            if source:
+                linking.append(str(source))
         if linking:
             self.stdout.write(f'  picked as a link in: {", ".join(linking)}')
 

@@ -1,10 +1,34 @@
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 from django.conf import settings
 from wagtail.models import Site
+
+_request_site = ContextVar('request_site', default=None)
+
+
+@contextmanager
+def reuse_default_site():
+    """Look the default site up once inside this block, however many URLs are built."""
+    token = _request_site.set({})
+    try:
+        yield
+    finally:
+        _request_site.reset(token)
+
+
+def get_default_site():
+    found = _request_site.get()
+    if found is None:
+        return Site.objects.get(is_default_site=True)
+    if 'site' not in found:
+        found['site'] = Site.objects.get(is_default_site=True)
+    return found['site']
 
 
 def build_document_url(url):
     if url:
-        site = Site.objects.get(is_default_site=True)
+        site = get_default_site()
         if site.port == 80 or site.port == 443:
             folder = url.split('/')[1]
             filename = url.split('/')[-1]
@@ -17,7 +41,7 @@ def build_document_url(url):
 
 def build_image_url(image):
     if image:
-        site = Site.objects.get(is_default_site=True)
+        site = get_default_site()
         if site.port == 80 or site.port == 443:
             return "{}{}".format(settings.MEDIA_URL, image.file)
         else:

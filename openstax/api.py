@@ -14,6 +14,8 @@ from wagtail.images import get_image_model
 from wagtail.images.api.v2.views import ImagesAPIViewSet
 from wagtail.documents.api.v2.views import DocumentsAPIViewSet
 
+from books.models import Book, prefetch_book_relations, prefetch_resource_lists
+
 
 class OpenstaxPageHtmlUrlField(PageHtmlUrlField):
     """
@@ -40,6 +42,10 @@ class OpenstaxPagesAPIEndpoint(PagesAPIViewSet):
     base_serializer_class = OpenstaxPageSerializer
 
     def get_object(self):
+        # Wagtail calls this again to choose the serializer
+        if hasattr(self, '_cached_object'):
+            return self._cached_object
+
         instance = super().get_object()
 
         # select_related any Image FK fields on the concrete page so the
@@ -50,10 +56,26 @@ class OpenstaxPagesAPIEndpoint(PagesAPIViewSet):
             for field in instance._meta.concrete_fields
             if getattr(field, "related_model", None) is image_model
         ]
-        if image_fields:
+        if isinstance(instance, Book):
+            queryset = prefetch_resource_lists(prefetch_book_relations(Book.objects.all()))
+            instance = queryset.get(pk=instance.pk)
+        elif image_fields:
             instance = type(instance).objects.select_related(*image_fields).get(pk=instance.pk)
 
+        self._cached_object = instance
         return instance
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if queryset.model is Book:
+            queryset = prefetch_book_relations(queryset)
+            fields = self.request.GET.get('fields', '')
+            if '*' in fields or '_resources' in fields:
+                queryset = prefetch_resource_lists(queryset)
+        elif queryset.model is not Page:
+            # Filtering by type drops the base queryset's select_related
+            queryset = queryset.select_related('locale')
+        return queryset
 
     def detail_view(self, request, pk=None, slug=None):
         param = pk
