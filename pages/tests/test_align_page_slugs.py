@@ -3,7 +3,7 @@ from io import StringIO
 from django.core.management import CommandError, call_command
 from django.test import TestCase, override_settings
 from wagtail.contrib.redirects.models import Redirect
-from wagtail.models import Page, Site
+from wagtail.models import Page, ReferenceIndex, Site
 
 from pages.models import FAQ, FlexPage, K12MainPage, K12Subject, RootPage
 
@@ -54,6 +54,14 @@ class AlignPageSlugsTests(TestCase):
         self.assertIn('picked as a link in: FAQ - Staxify', output)
         self.assertEqual(self.page(self.new_k12).slug, 'k12-staxify')
         self.assertTrue(self.page(self.old_faq).live)
+
+    def test_skips_links_from_something_deleted(self):
+        redirect = Redirect.objects.create(old_path='/gone', redirect_page=self.old_k12)
+        ReferenceIndex.create_or_update_for_object(redirect)
+        self.new_faq.related_pages.create(related_page=self.old_k12)
+        self.new_faq.save()
+        Redirect.objects.filter(pk=redirect.pk)._raw_delete('default')
+        self.assertIn('picked as a link in: FAQ - Staxify', self.run_command())
 
     def test_rebuilt_page_takes_over_the_address(self):
         self.assertIn('Renamed 3', self.run_command('--commit'))
