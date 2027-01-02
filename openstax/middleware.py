@@ -21,12 +21,19 @@ from openstax.frontend_routes import (
     FORM_PAGE_ROUTES, SLUG_MISMATCHES, STATIC_PAGES, form_headings,
     form_route_heading,
 )
-from openstax.functions import build_image_url
+from openstax.functions import build_image_url, reuse_default_site
 from news.models import NewsArticle, NewsIndex, PressRelease
 from pages.addresses import page_below_a_section
 from pages.models import (
     Supporters, PrivacyPolicy, K12Subject, Subject, Subjects, RootPage, FlexPage,
 )
+
+
+def default_site_middleware(get_response):
+    def middleware(request):
+        with reuse_default_site():
+            return get_response(request)
+    return middleware
 
 
 class CommonMiddlewareAppendSlashWithoutRedirect(CommonMiddleware):
