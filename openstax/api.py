@@ -42,6 +42,10 @@ class OpenstaxPagesAPIEndpoint(PagesAPIViewSet):
     base_serializer_class = OpenstaxPageSerializer
 
     def get_object(self):
+        # Wagtail calls this again to choose the serializer
+        if hasattr(self, '_cached_object'):
+            return self._cached_object
+
         instance = super().get_object()
 
         # select_related any Image FK fields on the concrete page so the
@@ -58,6 +62,7 @@ class OpenstaxPagesAPIEndpoint(PagesAPIViewSet):
         elif image_fields:
             instance = type(instance).objects.select_related(*image_fields).get(pk=instance.pk)
 
+        self._cached_object = instance
         return instance
 
     def get_queryset(self):

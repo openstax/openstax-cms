@@ -94,6 +94,12 @@ class QueryCountTests(TestCase):
             lambda: self.get(f'v2/pages/{self.book.pk}/'), lambda: self.add_resources(self.book, 'more'))
         self.assertEqual(len(data['book_student_resources']), 2)
 
+    def test_book_page_loads_its_resources_once(self):
+        with CaptureQueriesContext(connection) as queries:
+            self.get(f'v2/pages/{self.book.pk}/')
+        loads = [query for query in queries if 'FROM "books_bookfacultyresources"' in query['sql']]
+        self.assertEqual(len(loads), 1)
+
     def test_book_resources_endpoint(self):
         data = self.assert_flat(
             lambda: self.get('books/resources/?slug=first'), lambda: self.add_resources(self.book, 'more'))
