@@ -394,6 +394,9 @@ otherwise from the school of a signed-in non-student. `book:assignable` comes on
 form, so it is offered for blocks and next-page rules and not for banners.
 `SiteBanner.purpose` is os-webview's analytics nudge type, so a new purpose needs a change there too.
 
+When several site banners fit a page, os-webview shows the most specific one and picks at random between equals.
+`donations/banner_overlap.py` repeats that rule to warn editors on save, so change both together.
+
 ## Redirects
 
 Editors manage redirects in Wagtail's redirects app. Our `redirects/` app adds a
