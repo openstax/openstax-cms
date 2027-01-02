@@ -24,4 +24,10 @@ updates:
       interval: weekly
     cooldown:
       default-days: 3  # minimum release age before proposing an update
-
+    ignore:
+      # llm-anthropic requires anthropic below 2
+      - dependency-name: anthropic
+        versions: [">=2"]
+      # Wagtail 8.1 requires django-taggit below 7
+      - dependency-name: django-taggit
+        versions: [">=7"]

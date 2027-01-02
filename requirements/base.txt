@@ -1,4 +1,4 @@
-anthropic==2.25.0
+anthropic==1.17.0
 any-llm-sdk==1.60.0
 boto3==1.45.10
 botocore==1.45.10
@@ -17,7 +17,7 @@ django-openstax-healthcheck==1.0
 django-reversion==6.5.2
 django-ses==4.11.1
 django-storages==1.14.6
-django-taggit>=7.0.0,<8.0
+django-taggit>=6.1,<7.0
 djangorestframework==3.18.3
 html2text==2025.4.15
 llm==0.38
