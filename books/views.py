@@ -6,7 +6,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.exceptions import NotFound
 
-from .models import BookIndex, Book
+from .models import BookIndex, Book, prefetch_resource_lists
 from .serializers import FacultyResourcesSerializer
 
 
@@ -32,7 +32,7 @@ class ResourcesViewSet(viewsets.ViewSet):
     @action(methods=['get'], detail=True)
     def list(self, request):
         slug = request.GET.get('slug', False)
-        queryset = Book.objects.filter(slug=slug)
+        queryset = prefetch_resource_lists(Book.objects.filter(slug=slug))
         if queryset:
             if queryset[0].book_state == 'retired':
                 raise NotFound('This book is retired. The latest version can be found at https://openstax.org')

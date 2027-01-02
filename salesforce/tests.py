@@ -761,6 +761,13 @@ class AdoptionOpportunityTest(TestCase):
         response = self.client.get('/apps/cms/api/salesforce/renewal/?account_uuid=f826f1b1-ead5-4594-82b3-df9a2753cb43')
         self.assertIn(b'"students": "123"', response.content)
 
+    def test_leaves_out_a_book_no_longer_used(self):
+        AdoptionOpportunityRecord.objects.create(
+            opportunity_id='a00Pc00000mPq02AL', book_name='Biology', students=50,
+            account_uuid=self.opportunity.account_uuid, opportunity_stage='Inactive - Book No Longer in Use')
+        response = self.client.get(f'/apps/cms/api/salesforce/renewal/?account_uuid={self.opportunity.account_uuid}')
+        self.assertEqual([book['name'] for book in response.json()['Books']], ['US History'])
+
 
 class UpdateOpportunitiesCommandTest(TestCase):
     ACCOUNT_A = 'f826f1b1-ead5-4594-82b3-df9a2753cb43'

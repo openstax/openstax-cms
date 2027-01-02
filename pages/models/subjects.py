@@ -10,7 +10,7 @@ from wagtail.models import Orderable, Page
 from wagtail.api import APIField
 
 from openstax.preview import FrontendPreviewMixin
-from books.models import Book, SubjectBooks
+from books.models import Book, SubjectBooks, load_books
 
 
 from pages.custom_blocks import TutorAdBlock, \
@@ -231,9 +231,9 @@ class Subject(FrontendPreviewMixin, Page):
             categories = {}
 
             subject_categories['icon'] = subject.subject_icon
-            all_books = Book.objects.filter(book_subjects__subject=subject).exclude(
+            all_books = load_books(Book.objects.filter(book_subjects__subject=subject).exclude(
                 book_state__in=['retired', 'unlisted']
-            ).prefetch_related('book_subjects__subject', 'book_categories__category').order_by('title').distinct()
+            ).order_by('title').distinct())
             for category in categories_by_subject_id.get(subject.id, []):
                 books = {}
                 book_list = {}
