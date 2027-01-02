@@ -71,6 +71,17 @@ class FolderTests(WagtailTestUtils, TestCase):
         self.inside.unpublish()
         self.assertEqual(self.client.get(url).status_code, 404)
 
+    def test_page_body_comes_from_the_site_that_was_asked(self):
+        home = self.home.get_parent().add_child(instance=RootPage(title='Other', slug='other-home'))
+        Site.objects.create(hostname='other.example.com', root_page=home)
+        folder = home.add_child(instance=Folder(title='Older pages', slug='older'))
+        folder.add_child(instance=GeneralPage(
+            title='Other CNX', slug='cnx-404', body=[('paragraph', '<p>From the other site</p>')]))
+        url = '/apps/cms/api/spike/cnx-404/'
+        with self.settings(ALLOWED_HOSTS=['*']):
+            self.assertContains(self.client.get(url, headers={'host': 'other.example.com'}), 'From the other site')
+            self.assertNotContains(self.client.get(url), 'From the other site')
+
     def test_every_type_a_folder_takes_has_an_address_that_ignores_the_tree(self):
         def address(model, parent):
             page = model(title='Page', slug='k12-page-books')

@@ -15,13 +15,14 @@ class FlatAddressMixin:
         return site_id, site_root_url, f'/{self.slug}/'
 
 
-def page_below_a_section(route):
+def page_below_a_section(route, site=None):
     """The live, public page whose address is /<route> though it sits deeper in the tree.
 
     Wagtail finds pages by their place in the tree, so it would 404.
-    Pages directly under the home page are left to Wagtail.
+    Pages directly under the home page are left to Wagtail. Searches the default site
+    unless given another.
     """
-    site = Site.objects.filter(is_default_site=True).select_related('root_page').first()
+    site = site or Site.objects.filter(is_default_site=True).select_related('root_page').first()
     if not site or not route or '/' in route:
         return None
     pages = Page.objects.live().public().filter(

@@ -53,9 +53,10 @@ def serve_by_slug(request, slug):
     os-webview loads the body of general pages from spike/<slug>/.
     """
     path = f'{slug}/'
-    root = Site.find_for_request(request).root_page
+    site = Site.find_for_request(request)
+    root = site.root_page
     if not root.get_children().live().filter(slug=slug).exists():
-        page = page_below_a_section(slug)
+        page = page_below_a_section(slug, site)
         if page:
             path = page.url_path.removeprefix(root.url_path)
     return serve(request, path)
