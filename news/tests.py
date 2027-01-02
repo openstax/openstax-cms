@@ -4,6 +4,8 @@ import json
 from django.utils import timezone
 from django.test import TestCase
 from wagtail.test.utils import WagtailPageTestCase
+from wagtail.images.models import Image
+from wagtail.images.tests.utils import get_test_image_file
 from wagtail.models import Page
 from pages.models import RootPage
 from shared.test_utilities import assertPathDoesNotRedirectToTrailingSlash
@@ -469,6 +471,14 @@ class NewsTests(WagtailPageTestCase, TestCase):
         searched = live_articles.return_value.search.call_args[0][0]
         self.assertEqual(len(searched.split()), MAX_SEARCH_TERMS)
 
+    def test_leading_hyphen_does_not_use_up_a_search_term(self):
+        terms = [f'term{i}' for i in range(MAX_SEARCH_TERMS)]
+
+        with patch('news.search._live_articles') as live_articles:
+            self.client.get('/apps/cms/api/search/', {'q': '-' + ' '.join(terms)})
+
+        live_articles.return_value.search.assert_called_once_with(' '.join(terms))
+
     def test_degenerate_query_falls_back_to_tag_search(self):
         with patch('news.search._live_articles') as live_articles:
             self.client.get('/apps/cms/api/search/', {'q': '---', 'tag': 'Physics'})
@@ -488,12 +498,13 @@ class NewsTests(WagtailPageTestCase, TestCase):
                 self.assertEqual(response.status_code, 200)
             return len(json.loads(response.content)), len(queries)
 
-        baseline_articles, baseline_queries = article_count_queries()
-
-        for i in range(5):
-            news_index.add_child(instance=NewsArticle(
+        def add_article(i):
+            article = news_index.add_child(instance=NewsArticle(
                 title=f"N+1 article {i}",
                 slug=f"n-plus-one-{i}",
+                featured_image=Image.objects.create(
+                    title=f"Image {i}", file=get_test_image_file(filename=f"n-plus-one-{i}.png")
+                ),
                 date=timezone.now(),
                 heading="Heading",
                 subheading="Subheading",
@@ -503,6 +514,14 @@ class NewsTests(WagtailPageTestCase, TestCase):
                 content_types=json.dumps([]),
                 collections=json.dumps([]),
             ))
+            article.tags.add(f"tag-{i}")
+            article.save()
+
+        add_article(0)
+        baseline_articles, baseline_queries = article_count_queries()
+
+        for i in range(1, 6):
+            add_article(i)
 
         grown_articles, grown_queries = article_count_queries()
 

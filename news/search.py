@@ -28,9 +28,8 @@ def search(request):
     collection = request.GET.get('collection', '').strip()
     content_types = _csv_param(request, 'types')
     sort = request.GET.get('sort', 'relevance').strip()
-    q = ' '.join(
-        token for token in re.split(r'[\s\-]+', q)[:MAX_SEARCH_TERMS] if token
-    )
+    terms = [term for term in re.split(r'[\s\-]+', q) if term]
+    q = ' '.join(terms[:MAX_SEARCH_TERMS])
 
     if q:
         results = _live_articles().search(q)
