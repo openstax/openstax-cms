@@ -41,6 +41,10 @@ class SavingsNumberViewSet(viewsets.ReadOnlyModelViewSet):
         return Response(serializer.data)
 
 
+# The stage Salesforce gives a book once the instructor says they stopped using it
+NO_LONGER_USED = 'Inactive - Book No Longer in Use'
+
+
 class AdoptionOpportunityRecordViewSet(viewsets.ViewSet):
     @action(methods=['get'], detail=True)
     def list(self, request):
@@ -48,7 +52,8 @@ class AdoptionOpportunityRecordViewSet(viewsets.ViewSet):
         # a user can have many adoption records - one for each book
         # 10/2024 - added new data that can be used on the form, will need coordination with the FE form
         # see https://github.com/openstax/openstax-cms/pull/1585
-        queryset = AdoptionOpportunityRecord.objects.filter(account_uuid=account_uuid)
+        queryset = AdoptionOpportunityRecord.objects.filter(account_uuid=account_uuid).exclude(
+            opportunity_stage=NO_LONGER_USED)
         book_list = []
         for record in queryset:
             book_list.append({"name": record.book_name , "students": str(record.students)})
