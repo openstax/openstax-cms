@@ -174,6 +174,7 @@ COMPRESS_PRECOMPILERS = (
 MIDDLEWARE = [
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'healthcheck.middleware.HealthCheckMiddleware',  # has to be before CommonMiddleware
+    'openstax.middleware.default_site_middleware',
     'openstax.middleware.CommonMiddlewareAppendSlashWithoutRedirect',
     'openstax.middleware.CommonMiddlewareOpenGraphRedirect',
     'django.middleware.common.CommonMiddleware',

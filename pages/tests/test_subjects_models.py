@@ -75,6 +75,7 @@ class SubjectsModelTests(SimpleTestCase):
         self.assertEqual(result["Math"]["categories"], ["Algebra"])
         self.assertEqual(result["Science"]["categories"], ["Biology"])
 
+    @patch("pages.models.subjects.load_books", list)
     def test_subject_property_batches_category_queries_and_filters_books(self):
         selected_subject = SimpleNamespace(id=10, name="Math", subject_icon="math-icon", locale="en")
         category = SimpleNamespace(subject_id=10, subject_category="Algebra", description="desc")

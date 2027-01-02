@@ -41,7 +41,7 @@ class HiddenFilterChildRelationField(Field):
         serializer = serializer_class(context=self.context)
         return [
             serializer.to_representation(child_object)
-            for child_object in value.filter(hidden=False)
+            for child_object in value.all() if not child_object.hidden
         ]
 
 
@@ -64,6 +64,54 @@ def prefetch_book_resources(queryset):
         models.Prefetch('book_faculty_resources', queryset=BookFacultyResources.objects.filter(hidden=False), to_attr='prefetched_faculty_resources'),
         models.Prefetch('book_student_resources', queryset=BookStudentResources.objects.filter(hidden=False), to_attr='prefetched_student_resources')
     )
+
+
+def prefetch_book_relations(queryset):
+    """Load what the book API fields read, other than resources, in one go."""
+    return queryset.select_related(
+        'cover_image', 'cover', 'title_image', 'banner_image', 'pdf', 'locale',
+        'content_warning', 'require_login_message',
+        'community_resource_logo', 'community_resource_feature_link', 'promote_image',
+    ).prefetch_related('book_subjects__subject', 'k12book_subjects__subject', 'book_categories__category')
+
+
+def prefetch_resource_lists(queryset):
+    """Load the resource lists the book API returns, with their snippets, icons and files."""
+    return queryset.prefetch_related(*(
+        models.Prefetch(name, queryset=model.objects.select_related(
+            'resource__icon', 'link_page', 'link_document').order_by('sort_order', 'pk'))
+        for name, model in (
+            ('book_faculty_resources', BookFacultyResources),
+            ('book_student_resources', BookStudentResources),
+        )
+    ))
+
+
+def share_locale_content(books):
+    """Look up callouts and errata text once per locale instead of once per book.
+
+    Neither is a foreign key on Book, so select_related can't load them.
+    """
+    callouts = {}
+    errata = {}
+    for book in books:
+        if book.locale_id not in callouts:
+            callouts[book.locale_id] = BookCallout.objects.filter(locale_id=book.locale_id).first()
+        book.__dict__['_book_callout'] = callouts[book.locale_id]
+
+        key = (book.book_state, book.locale_id)
+        if key not in errata:
+            errata[key] = snippets.ErrataContent.objects.filter(
+                book_state=book.book_state, locale_id=book.locale_id).first()
+        book._prefetched_errata_content = errata[key]
+
+
+def load_books(queryset):
+    """The queryset's books as a list, ready for get_book_data() and book_urls()."""
+    books = list(prefetch_book_relations(queryset))
+    share_locale_content(books)
+    return books
+
 
 def get_book_data(book):
     has_faculty_resources = hasattr(book, 'prefetched_faculty_resources') and bool(book.prefetched_faculty_resources)
@@ -1160,9 +1208,6 @@ class Book(FrontendPreviewMixin, Page):
 
     @property
     def errata_content(self):
-        # BookBlock.bulk_to_python prefetches this per (book_state, locale)
-        # combo instead of per book, since it's not a real FK and a block's
-        # books usually share just a handful of combos.
         if hasattr(self, '_prefetched_errata_content'):
             return self._prefetched_errata_content.content
         if self.locale == 'es':
@@ -1320,7 +1365,7 @@ class BookIndex(FrontendPreviewMixin, Page):
     def books(self):
         books = Book.objects.live().filter(locale=self.locale).exclude(book_state='unlisted').order_by('title')
         book_data = []
-        for book in books:
+        for book in load_books(books):
             data = get_book_data(book)
             if data:
                 book_data.append(data)

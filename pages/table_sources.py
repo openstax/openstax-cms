@@ -8,6 +8,7 @@ import re
 from types import SimpleNamespace
 from urllib.parse import quote, urlsplit
 
+from django.db.models import prefetch_related_objects
 from django.utils.html import escape, format_html
 from wagtail.rich_text import expand_db_html
 
@@ -404,6 +405,21 @@ def _keep_remediation(status, remediation):
     return status == remediation
 
 
+def _resources_by_book(books, relation, category):
+    """Every book's resource rows from one query, so a long table isn't a query per book."""
+    from books.models import Book
+    relation = Book._meta.get_field(relation)
+    rows = relation.related_model.objects.filter(
+        **{f'{relation.field.name}__in': {book.pk for book in books}}
+    ).select_related('resource', 'link_page', 'link_document').order_by('sort_order', 'pk')
+    if category:
+        rows = rows.filter(resource__resource_category=category)
+    by_book = {}
+    for row in rows:
+        by_book.setdefault(getattr(row, relation.field.attname), []).append(row)
+    return by_book
+
+
 def resolve_book_resources(config):
     books = _resource_books(config)
     if not books:
@@ -425,6 +441,9 @@ def resolve_book_resources(config):
     # the "Book(s)" cell. See the key comment below for why link identity
     # is part of the key, not just the snippet id.
     deduped, order = {}, []
+    resources = {label: _resources_by_book(books, relation, category) for label, relation in managers}
+    if include_video:
+        prefetch_related_objects(books, 'book_video_faculty_resources')
     for book in books:
         if include_web_pdf and _keep_remediation(book.remediation_status, remediation):
             key = ('web_pdf', book.pk)  # one per book — never collides with resource keys
@@ -443,14 +462,8 @@ def resolve_book_resources(config):
                     deduped[key] = _VideoResourceRow(v)
                     order.append(key)
                 _add_book(deduped[key], book)
-        for label, manager_attr in managers:
-            manager = getattr(book, manager_attr)
-            # Getters touch resource/link_page/link_document per row — pull them in
-            # one query each rather than N+1 (multiplied now across several books).
-            resources = manager.select_related('resource', 'link_page', 'link_document')
-            if category:
-                resources = resources.filter(resource__resource_category=category)
-            for r in resources:
+        for label, _ in managers:
+            for r in resources[label].get(book.pk, []):
                 if k12_only and not r.display_on_k12:
                     continue
                 if not _keep_remediation(r.remediation_status, remediation):
